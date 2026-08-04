@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
 import { View, Text, FlatList, TouchableOpacity, StyleSheet, ScrollView, Alert } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import ReanimatedSwipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
 import { useFocusEffect, useRouter } from 'expo-router';
@@ -36,6 +37,7 @@ const PUTT_COLOR = '#FF9500';
 
 export default function SwingHistoryList() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const [state, setState] = useState<LoadState>({ kind: 'loading' });
   const [profiles, setProfiles] = useState<PlayerProfile[]>([]);
   const [profileMap, setProfileMap] = useState<Record<string, string>>({});
@@ -258,7 +260,14 @@ export default function SwingHistoryList() {
         <FlatList
           data={filteredRows}
           keyExtractor={(item) => item.id}
-          contentContainerStyle={styles.listContent}
+          // Clear the absolute FloatingTabBar stack (it reserves no scene
+          // space): FAB top = max(inset,12) bar base + 24 offset + 80 FAB.
+          // The history screen container already provides 24, so the list
+          // needs max(inset,12) + 104 − 24 + 12 breathing = max(inset,12)+92.
+          contentContainerStyle={[
+            styles.listContent,
+            { paddingBottom: Math.max(insets.bottom, 12) + 92 },
+          ]}
           renderItem={({ item }) => (
             <SwingRow
               item={item}
@@ -367,9 +376,15 @@ function SwingRow({
         activeOpacity={0.7}
       >
         <View style={[styles.dot, { backgroundColor: dotColor }]} />
-        {showScore && (
-          <Text style={[styles.rowScore, { color: scoreColor }]}>{item.score}</Text>
-        )}
+        {/* Always rendered so the score column keeps a constant width and
+            dates align down the list. Consequence: the empty Text still
+            occupies minWidth 40 + marginRight 12 = 52pt, so score-less rows
+            ("Tempo unavailable") now indent their date by 52pt too — that IS
+            the alignment fix, not an accident. Withheld stays blank (no
+            number, no em-dash — History convention, see buildPuttRow). */}
+        <Text style={[styles.rowScore, { color: scoreColor }]}>
+          {showScore ? item.score : ''}
+        </Text>
         <View style={styles.rowText}>
           <Text style={styles.rowDate}>{formatDate(item.created_at)}</Text>
           <Text style={styles.rowRatio}>{secondLine}</Text>
@@ -389,7 +404,10 @@ const styles = StyleSheet.create({
   //    themselves). Captions mirror the result screen's VIEW/SPEED muted-caps
   //    convention (controlGroupLabel). ──
   filtersBlock: {
-    paddingVertical: 8,
+    paddingTop: 8,
+    // Asymmetric on purpose: with listContent.paddingTop 4 the control-to-
+    // first-row gap is 6pt (was 8+8=16 — read as dead space on device).
+    paddingBottom: 2,
     paddingHorizontal: 4,
     gap: 10,
   },
@@ -454,9 +472,10 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     letterSpacing: 0.5,
   },
+  // paddingBottom is dynamic at the render site (safe-area-dependent FAB
+  // clearance) — do not add a static one here.
   listContent: {
-    paddingTop: 8,
-    paddingBottom: 24,
+    paddingTop: 4,
   },
   row: {
     flexDirection: 'row',
@@ -473,11 +492,15 @@ const styles = StyleSheet.create({
     borderRadius: 7,
     marginRight: 14,
   },
+  // minWidth 40 is a candidate sized for "100" at 18pt bold — confirm on the
+  // device pass. Known gap: allowFontScaling defaults to true, so large
+  // Dynamic Type sizes can outgrow a fixed minWidth (device-pass item, not
+  // solved here).
   rowScore: {
     fontSize: 18,
     fontWeight: '700',
     marginRight: 12,
-    minWidth: 32,
+    minWidth: 40,
     textAlign: 'right',
   },
   rowText: {
