@@ -143,7 +143,11 @@ export async function getPrimaryProfile(): Promise<PlayerProfile | null> {
   return null;
 }
 
+// Full name, untruncated: length control is the RENDER SITE's job (the
+// History player chip is content-sized in a horizontal scroller; the record
+// kid chip ellipsizes via maxWidth + numberOfLines). A JS slice here showed
+// as a silent no-ellipsis cut on device ("Leighton" → "Leighto").
 export function getDisplayName(p: PlayerProfile): string {
-  if (p.nickname && p.nickname.trim() !== '') return p.nickname.slice(0, 7);
-  return p.name.slice(0, 7);
+  if (p.nickname && p.nickname.trim() !== '') return p.nickname;
+  return p.name;
 }
