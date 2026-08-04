@@ -485,6 +485,35 @@ half-edited) frames sticky targets and biases the operator toward confirming
 them. Revisit only if a trusted-boundary source appears.
 WHERE (if ever): components/LabelScrubber.tsx. EFFORT: S.
 
+**Label carry-through on type conversion** ✅ (2026-08-03 — owner REVERSED the
+6af2809 drop decision: human stamps describe the VIDEO's moments, not the
+pipeline, so they carry across swing↔putt conversion; evidence = operator
+labeled a putt's true moments in swing mode, converted, lost correct work)
+WHAT: pure carry helpers in convertSwingTypeBuilders.ts
+(computeCarriedPuttLabels / computeCarriedSwingLabels, schema-guarded):
+TA/TOP/IMP map name-for-name (same video, same frame-index space); detected
+snapshot rebuilt FRESH from the conversion's own analysis; original
+app_version/labeled_at_ms preserved (authorship); swing FIN → putt-side
+SIBLING key `carried_finish` (readers ignore it; corrections gate keeps
+meaning "putt-model stamps exist") and RESTORED to phases.follow_through on
+putt→swing (owner: round trips reproduce the pre-conversion save state).
+Columns follow the readers' invariants: putt side = merged
+computePuttingTempo+tempoBandScore recompute ONLY when the labels map is
+non-empty (Manual-iff-labels; FIN-only carry leaves columns detected); swing
+side = regradeFromOperatorPhases values (P-101 columns-are-Yours; phases
+column stays Auto). type_conversion gains labels_carried:true (absent when
+nothing carried — no-labels conversions byte-identical, test-pinned).
+convertToPutt: builder gains stepMs arg; post-pipeline re-fetch closes the
+60s mid-conversion save-loss window; live origin seeds
+setCurrentPuttCorrections (token-ordered) so the Yours toggle appears
+immediately. Confirm copy both screens: "Your frame labels carry over."
+LABEL_DEBUG_KEYS discard lists unchanged (source key stripped, target key
+written explicitly → round-trip no-stale-keys). Suite restructured:
+labels-free fixture pins byte-identity, labeled fixtures pin carry/FIN-only/
+degenerate-tempo/malformed/labeled-round-trip (101 asserts). Companion
+P-106 (putt label-bar seeding — protects carried labels from
+partial-re-save clobber) built THIS session as a separate commit.
+
 **P-105 — history swing→putt type conversion (signed-URL downloader)** 🔄
 (logged at type-mismatch repair v1, 2026-07-22; BUILT 2026-07-23 — device check
 owed, checklist item 32 in the dapper-lemon plan)

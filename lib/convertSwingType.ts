@@ -39,11 +39,13 @@ import { getActiveProfileHandedness } from './handedness';
 import {
   buildPuttConversionUpdate,
   buildSwingConversionUpdate,
+  computeCarriedPuttLabels,
   type ConversionPriorRow,
 } from './convertSwingTypeBuilders';
 import {
   setCurrentPuttResult,
   setCurrentPuttSwingId,
+  setCurrentPuttCorrections,
   clearCurrentPuttResult,
 } from './puttResultStore';
 import { clearCurrentSwingMotion } from './swingMotionStore';
@@ -133,11 +135,19 @@ export async function convertToPutt(args: {
       ),
     ]);
 
+    // Staleness hardening: the pipeline race can run up to 60s and the label
+    // save stays reachable on-screen — rebuild the update from a POST-pipeline
+    // fetch so a mid-conversion save (labels, prior columns) isn't silently
+    // lost to the wholesale swing_debug rewrite. The early fetch stays as the
+    // fail-fast existence check.
+    const freshRecord = (await getSwingById(swingId)) ?? record;
+
     const update = buildPuttConversionUpdate({
       pipeline,
-      existingDebug: record.swing_debug,
-      prior: priorFromRecord(record),
+      existingDebug: freshRecord.swing_debug,
+      prior: priorFromRecord(freshRecord),
       nowMs: Date.now(),
+      stepMs,
     });
     const result = await applyConversionUpdate(swingId, update);
     if (!result.ok) return result;
@@ -152,6 +162,18 @@ export async function convertToPutt(args: {
         pipeline,
       });
       setCurrentPuttSwingId(swingId, token);
+      // Carried labels: the param-less live putt result reads corrections
+      // from the STORE (not the row) — seed the same Manual view the builder
+      // just persisted so the Yours toggle appears immediately. Must run
+      // after setCurrentPuttResult (it mints the token and nulls corrections).
+      const carried = computeCarriedPuttLabels({
+        existingDebug: freshRecord.swing_debug,
+        detectors: pipeline.detectors,
+        stepMs,
+      });
+      if (carried?.corrections) {
+        setCurrentPuttCorrections(carried.corrections, token);
+      }
       clearCurrentSwingMotion();
     }
     return result;

@@ -350,7 +350,7 @@ export default function PuttingResultScreen(): React.ReactElement {
               {convertState === 'running'
                 ? 'Re-analyzing…'
                 : convertState === 'confirm'
-                  ? 'Re-analyze as Full Swing? Saved frame labels will be removed.'
+                  ? 'Re-analyze as Full Swing? Your frame labels carry over.'
                   : 'Wrong type? Re-analyze as Full Swing'}
             </Text>
             {convertState === 'error' && convertError != null && (

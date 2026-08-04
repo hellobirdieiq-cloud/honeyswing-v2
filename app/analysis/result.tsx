@@ -1270,7 +1270,7 @@ export default function ResultScreen() {
                     : convertState === 'running'
                       ? 'Re-analyzing…'
                       : convertState === 'confirm'
-                        ? 'Re-analyze as Putt? Saved frame labels will be removed.'
+                        ? 'Re-analyze as Putt? Your frame labels carry over.'
                         : 'Wrong type? Re-analyze as Putt'}
                 </Text>
                 {convertState === 'error' && convertError != null && (

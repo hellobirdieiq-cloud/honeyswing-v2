@@ -27,10 +27,17 @@ import {
   buildPuttRow,
   PUTT_ANALYSIS_VERSION,
 } from '@/packages/domain/putting/buildPuttRow';
+import { computePuttingTempo } from '@/packages/domain/putting/computePuttingTempo';
+import { tempoBandScore } from '@/packages/domain/putting/tempoBandScore';
+import type { PuttingTempoResult } from '@/packages/domain/putting/types';
 import {
   calcPoseSuccessRate,
   extractPhaseSource,
 } from '@/packages/domain/swing/swingRowBuilders';
+import {
+  regradeFromOperatorPhases,
+  type OperatorRegradeResult,
+} from '@/packages/domain/swing/operatorRegrade';
 import type { PoseFrame } from '@/packages/pose/PoseTypes';
 
 type SwingUpdate = Database['public']['Tables']['swings']['Update'];
@@ -77,11 +84,191 @@ export const FULL_SWING_ANALYSIS_DEBUG_KEYS = [
 export const PUTT_ANALYSIS_DEBUG_KEYS = ['putting'] as const;
 
 /**
- * Operator label records reference the WRONG-type phase model once the row
- * converts — dropped on every conversion (owner decision; prior score/tempo
- * survive in the type_conversion provenance key).
+ * Both label keys stay in every discard list — but they are no longer LOST:
+ * the carry helpers below read the SOURCE key from existingDebug before
+ * preserveDebug strips it, transform it into the TARGET type's label shape,
+ * and the builders write the target key explicitly. (Owner decision REVERSED
+ * 2026-08-03: human stamps describe the VIDEO's moments, not the pipeline
+ * that analyzed it — they carry across conversion. Keeping the keys in the
+ * discard lists is what makes "source key removed" and round-trip
+ * no-stale-keys hold.)
  */
 export const LABEL_DEBUG_KEYS = ['operator_labels', 'putting_operator_labels'] as const;
+
+// ---------------------------------------------------------------------------
+// Label carry-through (pure helpers)
+// ---------------------------------------------------------------------------
+
+/** The three phase moments both label models share, name-for-name. */
+const CARRY_KEYS = ['takeaway', 'top', 'impact'] as const;
+type CarryKey = (typeof CARRY_KEYS)[number];
+
+const finiteNum = (v: unknown): number | null =>
+  typeof v === 'number' && Number.isFinite(v) ? v : null;
+
+/** Schema-guarded object read — null unless a plain object. */
+function asRecord(v: unknown): Record<string, unknown> | null {
+  return v != null && typeof v === 'object' && !Array.isArray(v)
+    ? (v as Record<string, unknown>)
+    : null;
+}
+
+/** Original authorship facts preserved verbatim when present — never invented. */
+function carryProvenance(blob: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  const appVersion = blob.app_version;
+  if (typeof appVersion === 'string') out.app_version = appVersion;
+  const labeledAt = finiteNum(blob.labeled_at_ms);
+  if (labeledAt != null) out.labeled_at_ms = labeledAt;
+  return out;
+}
+
+export type CarriedPuttCorrections = {
+  effectiveFrames: { takeaway: number | null; top: number | null; impact: number | null };
+  tempo: PuttingTempoResult | null;
+  score: number | null;
+};
+
+/**
+ * Swing → putt carry. Reads swing_debug.operator_labels (stamped-only
+ * `phases`); returns null when there is nothing to carry. Same video, same
+ * frame-index space — TA/TOP/IMP map name-for-name into the putt blob's
+ * `labels`; a stamped follow_through has no putt-model slot and is stored as
+ * the SIBLING key `carried_finish` (readers provably ignore it; the
+ * corrections gate in usePuttSource keeps meaning "putt-model stamps exist";
+ * a future through-stroke metric can read it). `detected`/`deltas` are
+ * rebuilt FRESH from the conversion's own pipeline run.
+ *
+ * `corrections` mirrors the putt save's Manual recompute
+ * (computePuttingTempo + tempoBandScore over carried-else-detected) and is
+ * null when the labels map is empty (FIN-only carry): columns must hold
+ * Manual values IFF the labels map is non-empty — that is exactly the gate
+ * usePuttSource uses to read columns as Yours.
+ */
+export function computeCarriedPuttLabels(args: {
+  existingDebug: Record<string, unknown> | null;
+  detectors: PuttingPipelineOutput['detectors'];
+  stepMs: number;
+}): { payload: Record<string, unknown>; corrections: CarriedPuttCorrections | null } | null {
+  const { existingDebug, detectors, stepMs } = args;
+  const blob = asRecord(existingDebug?.operator_labels);
+  if (!blob) return null;
+  const stamped = asRecord(blob.phases);
+  if (!stamped) return null;
+
+  const labels: Partial<Record<CarryKey, number>> = {};
+  for (const k of CARRY_KEYS) {
+    const v = finiteNum(stamped[k]);
+    if (v != null) labels[k] = v;
+  }
+  const carriedFinish = finiteNum(stamped.follow_through);
+  const labelKeys = Object.keys(labels) as CarryKey[];
+  if (labelKeys.length === 0 && carriedFinish == null) return null;
+
+  const detected = {
+    takeaway: detectors.takeawayFrame ?? null,
+    top: detectors.topFrame ?? null,
+    impact: detectors.impactFrame ?? null,
+  };
+  const deltas: Partial<Record<CarryKey, number | null>> = {};
+  for (const k of labelKeys) {
+    deltas[k] = detected[k] != null ? (labels[k] as number) - (detected[k] as number) : null;
+  }
+
+  const payload: Record<string, unknown> = {
+    schema: 1,
+    labels,
+    detected,
+    deltas,
+    step_ms: stepMs,
+    ...carryProvenance(blob),
+    ...(carriedFinish != null ? { carried_finish: carriedFinish } : {}),
+  };
+
+  let corrections: CarriedPuttCorrections | null = null;
+  if (labelKeys.length > 0) {
+    const effectiveFrames = {
+      takeaway: labels.takeaway ?? detected.takeaway,
+      top: labels.top ?? detected.top,
+      impact: labels.impact ?? detected.impact,
+    };
+    const tempo = computePuttingTempo(
+      effectiveFrames.takeaway,
+      effectiveFrames.top,
+      effectiveFrames.impact,
+      stepMs,
+    );
+    corrections = { effectiveFrames, tempo, score: tempoBandScore(tempo?.ratio ?? null) };
+  }
+
+  return { payload, corrections };
+}
+
+/** The full-swing phase model's 5 keys — the detected snapshot must always
+ * carry all of them (nulls included): the history Auto-fallback in
+ * useFullSwingRegrade depends on the 5-key shape. */
+const SWING_PHASE_KEYS = ['takeaway', 'top', 'downswing', 'impact', 'follow_through'] as const;
+
+/**
+ * Putt → swing carry. Reads swing_debug.putting_operator_labels (`labels`
+ * TA/TOP/IMP); `carried_finish` — a swing-mode finish stamp parked through a
+ * prior swing→putt conversion — is RESTORED into phases.follow_through
+ * (owner decision: round trips reproduce the pre-conversion save state;
+ * natively-labeled putts simply have no finish to carry). Returns null when
+ * nothing carries. `detected` is the FRESH 5-key snapshot from the new
+ * analysis; `step_ms` is timestamp-derived from the row's frames (fps varies
+ * across eras — writer parity with the label save), null when underivable.
+ * `regrade` supplies the columns-are-Yours values (P-101 convention).
+ */
+export function computeCarriedSwingLabels(args: {
+  existingDebug: Record<string, unknown> | null;
+  analysis: AnalysisResult;
+  frames: PoseFrame[];
+}): { payload: Record<string, unknown>; regrade: OperatorRegradeResult } | null {
+  const { existingDebug, analysis, frames } = args;
+  const blob = asRecord(existingDebug?.putting_operator_labels);
+  if (!blob) return null;
+  const stamped = asRecord(blob.labels);
+
+  const phases: Partial<Record<(typeof SWING_PHASE_KEYS)[number], number>> = {};
+  if (stamped) {
+    for (const k of CARRY_KEYS) {
+      const v = finiteNum(stamped[k]);
+      if (v != null) phases[k] = v;
+    }
+  }
+  const carriedFinish = finiteNum(blob.carried_finish);
+  if (carriedFinish != null) phases.follow_through = carriedFinish;
+  if (Object.keys(phases).length === 0) return null;
+
+  const detected: Record<string, number | null> = {};
+  for (const key of SWING_PHASE_KEYS) {
+    const p = analysis.phases?.find((x) => x.phase === key);
+    detected[key] = p?.index ?? null;
+  }
+
+  const stepMs =
+    frames.length > 1
+      ? (frames[frames.length - 1].timestampMs - frames[0].timestampMs) / (frames.length - 1)
+      : null;
+
+  const payload: Record<string, unknown> = {
+    schema: 1,
+    phases,
+    detected,
+    step_ms: stepMs,
+    ...carryProvenance(blob),
+  };
+
+  const regrade = regradeFromOperatorPhases({
+    detectedPhases: analysis.phases,
+    operatorFrames: phases,
+    frames,
+    stepMs,
+  });
+
+  return { payload, regrade };
+}
 
 /** Prior row values folded into the provenance key. */
 export type ConversionPriorRow = {
@@ -141,8 +328,11 @@ export function buildPuttConversionUpdate(args: {
   existingDebug: Record<string, unknown> | null;
   prior: ConversionPriorRow;
   nowMs: number;
+  /** The conversion's sampling grid — also the carried payload's step_ms and
+   * the merged-column recompute grid (one value, one grid). */
+  stepMs: number;
 }): SwingUpdate {
-  const { pipeline, existingDebug, prior, nowMs } = args;
+  const { pipeline, existingDebug, prior, nowMs, stepMs } = args;
 
   // Reuse buildPuttRow for byte-parity with the capture-path putt row: the
   // putting debug object and the shared tempo/score column mapping come from
@@ -172,12 +362,31 @@ export function buildPuttConversionUpdate(args: {
     ...PUTT_ANALYSIS_DEBUG_KEYS, // defensive: repeated conversions never stack
   ]);
 
+  // Label carry (owner reversal): stamped swing labels transform into the
+  // putt label shape. Columns switch to the merged Manual recompute ONLY when
+  // the labels map is non-empty — usePuttSource reads columns as Yours
+  // exactly when that map has keys (FIN-only carry leaves columns detected).
+  const carry = computeCarriedPuttLabels({
+    existingDebug,
+    detectors: pipeline.detectors,
+    stepMs,
+  });
+  const manual = carry?.corrections ?? null;
+
   return {
     analysis_version: PUTT_ANALYSIS_VERSION,
-    score: puttRow.score,
-    tempo_ratio: puttRow.tempo_ratio,
-    backswing_ms: puttRow.backswing_ms,
-    downswing_ms: puttRow.downswing_ms,
+    score: manual ? manual.score : puttRow.score,
+    tempo_ratio: manual ? (manual.tempo?.ratio ?? null) : puttRow.tempo_ratio,
+    backswing_ms: manual
+      ? manual.tempo != null
+        ? Math.round(manual.tempo.backswingMs)
+        : null
+      : puttRow.backswing_ms,
+    downswing_ms: manual
+      ? manual.tempo != null
+        ? Math.round(manual.tempo.downswingMs)
+        : null
+      : puttRow.downswing_ms,
     // Full-swing analysis outputs — no longer the accepted analysis.
     honey_boom: null,
     camera_angle_valid: null,
@@ -191,7 +400,12 @@ export function buildPuttConversionUpdate(args: {
     swing_debug: {
       ...preserved,
       putting: puttingDebug,
-      type_conversion: buildTypeConversion(FULL_SWING_ANALYSIS_VERSION, prior, nowMs),
+      ...(carry ? { putting_operator_labels: carry.payload } : {}),
+      type_conversion: {
+        ...buildTypeConversion(FULL_SWING_ANALYSIS_VERSION, prior, nowMs),
+        // Absent (never false) when nothing carried — no-labels byte-identity.
+        ...(carry ? { labels_carried: true } : {}),
+      },
     } as Json,
   };
 }
@@ -217,10 +431,19 @@ export function buildSwingConversionUpdate(args: {
     ...FULL_SWING_ANALYSIS_DEBUG_KEYS, // defensive: repeated conversions never stack
   ]);
 
+  // Label carry (owner reversal): putt labels (+ restored carried_finish)
+  // transform into the swing label shape. When carried, the five scalar
+  // columns hold the regrade (Yours) values — P-101 convention, matching the
+  // label save; phases/tempo/angles/phase_source columns stay Auto (the
+  // history Auto reconstruction depends on the phases column staying
+  // detection).
+  const carry = computeCarriedSwingLabels({ existingDebug, analysis, frames });
+  const regrade = carry?.regrade ?? null;
+
   return {
     analysis_version: FULL_SWING_ANALYSIS_VERSION,
-    score: analysis.score,
-    honey_boom: analysis.honeyBoom,
+    score: regrade ? regrade.score : analysis.score,
+    honey_boom: regrade ? regrade.honeyBoom : analysis.honeyBoom,
     camera_angle_valid: analysis.cameraAngleValid,
     angles: (analysis.angles ?? null) as Json,
     tempo: (analysis.tempo ?? null) as Json,
@@ -232,16 +455,33 @@ export function buildSwingConversionUpdate(args: {
           Object.entries(analysis.aggregate.categories).map(([k, v]) => [k, v?.score ?? null]),
         ) as Json)
       : null,
-    backswing_ms: analysis.tempo?.backswingMs ? Math.round(analysis.tempo.backswingMs) : null,
-    downswing_ms: analysis.tempo?.downswingMs ? Math.round(analysis.tempo.downswingMs) : null,
-    tempo_ratio: analysis.tempo?.tempoRatio ?? null,
+    backswing_ms: regrade
+      ? regrade.tempo != null
+        ? Math.round(regrade.tempo.backswingMs)
+        : null
+      : analysis.tempo?.backswingMs
+        ? Math.round(analysis.tempo.backswingMs)
+        : null,
+    downswing_ms: regrade
+      ? regrade.tempo != null
+        ? Math.round(regrade.tempo.downswingMs)
+        : null
+      : analysis.tempo?.downswingMs
+        ? Math.round(analysis.tempo.downswingMs)
+        : null,
+    tempo_ratio: regrade ? (regrade.tempo?.tempoRatio ?? null) : (analysis.tempo?.tempoRatio ?? null),
     pose_success_rate: calcPoseSuccessRate(frames),
     phase_source: extractPhaseSource(analysis.phases),
     swing_debug: {
       ...preserved,
       ...(analysis.swing_debug ?? {}),
+      ...(carry ? { operator_labels: carry.payload } : {}),
       handedness: isLeftHanded ? 'left' : 'right',
-      type_conversion: buildTypeConversion(PUTT_ANALYSIS_VERSION, prior, nowMs),
+      type_conversion: {
+        ...buildTypeConversion(PUTT_ANALYSIS_VERSION, prior, nowMs),
+        // Absent (never false) when nothing carried — no-labels byte-identity.
+        ...(carry ? { labels_carried: true } : {}),
+      },
     } as unknown as Json,
   };
 }
