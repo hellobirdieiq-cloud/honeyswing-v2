@@ -635,7 +635,11 @@ export function analyzePoseSequence(
 
   if (!canonical.frames || canonical.frames.length === 0) {
     return {
-      score: 0,
+      // Null, not 0 — the scoring contract (scoring.ts): a score that can't
+      // be computed is WITHHELD, never a literal zero. A 0 here persisted as
+      // a real-looking "0" on IMU-only / zero-frame rows (device finding
+      // 2026-08-03; 12 prod rows repaired).
+      score: null,
       honeyBoom: false,
       cameraAngleValid: false,
       swingConfidence: {

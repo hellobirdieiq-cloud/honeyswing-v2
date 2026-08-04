@@ -514,6 +514,22 @@ degenerate-tempo/malformed/labeled-round-trip (101 asserts). Companion
 P-106 (putt label-bar seeding — protects carried labels from
 partial-re-save clobber) built THIS session as a separate commit.
 
+**Device-finding fixes: name truncation + score-0 contract** ✅ (2026-08-03)
+(1) "Leighton"→"Leighto" was a JS `.slice(0,7)` in getDisplayName
+(lib/playerProfiles.ts) — NOT a render clip; ad3f737's content-sized chip math
+was correct but the string arrived pre-cut (hence no ellipsis). Slice deleted;
+length control is the render sites' job (History chip content-sized in a
+horizontal scroller; record kid chip has maxWidth 160 + numberOfLines → real
+ellipsis). (2) Score "0" beside "Tempo unavailable": 12 rows (Jun 9–Jul 8,
+app 1.10.0) — ALL watch-IMU-only stub records (frame_count 0) via
+persistImuOnlyRecord → analyzePoseSequence(empty) → the analysisPipeline
+empty-frames early return hardcoding score:0 with no tempo, violating the
+scoring null contract; the History list's `score != null` guard was correct.
+Early return now score:null (+ persistSwingRow.stub.json fixture updated);
+the 12 prod rows repaired to NULL via SQL (owner-approved). NOTE: whether
+IMU-stub rows belong in History AT ALL is T7-62 scope (untouched). Device
+checklist item 35.
+
 **P-106 — putt label-bar seeding from saved labels** ✅ (2026-08-03, built as
 the label-carry companion — owner pulled it into the carry session: the first
 partial putt re-save otherwise replaced putting_operator_labels wholesale and
