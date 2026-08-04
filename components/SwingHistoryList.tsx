@@ -10,6 +10,7 @@ import {
   scoreTempoTrafficLight,
   TEMPO_BAND_COLORS,
 } from '../packages/domain/swing/scoring';
+import { puttScoreBand } from '../packages/domain/putting/puttScoreBand';
 import { GOLD } from '../lib/colors';
 import { getProfiles, getDisplayName, type PlayerProfile } from '../lib/playerProfiles';
 import { reassignSwing } from '../lib/reassignSwing';
@@ -301,19 +302,26 @@ function SwingRow({
   const router = useRouter();
   const isPutt = item.analysis_version === 'putt-v1';
   const hasTempo = item.tempo_ratio != null && Number.isFinite(item.tempo_ratio);
-  const band = hasTempo ? scoreTempoTrafficLight(item.tempo_ratio as number).band : null;
-  // Putt rows skip the full-swing traffic light (its bands are swing-tempo
-  // anchored — a good putt ratio ~2.0 would band misleadingly) and use the
-  // putt orange (matches the record-screen mode pill).
-  const dotColor = isPutt ? PUTT_COLOR : band ? TEMPO_BAND_COLORS[band] : '#555';
+  // Each row grades on its OWN scale: swings via the ratio traffic light,
+  // putts via puttScoreBand over the stored band score (tempoBandScore
+  // output). Putt ratios must never pass through the swing bands — the putt
+  // center 2.0 sits inside the swing green 2.0–4.3, so a floor-grade putt
+  // (ratio ≥ 3.2, score 40) would read green. Mode is carried by the PUTT
+  // tag, not the dot; this also ends the #FF9500-dot vs #FFB020-band
+  // ambiguity at dot size.
+  const band = isPutt
+    ? puttScoreBand(item.score)
+    : hasTempo
+      ? scoreTempoTrafficLight(item.tempo_ratio as number).band
+      : null;
+  const dotColor = band != null ? TEMPO_BAND_COLORS[band] : '#555';
   const ratioText = hasTempo
     ? (item.tempo_ratio as number).toFixed(2)
     : 'Tempo unavailable';
   const showScore = item.score != null;
-  const scoreColor =
-    hasTempo && scoreTempoTrafficLight(item.tempo_ratio as number).isGreen
-      ? '#44CC44'
-      : '#FFFFFF';
+  // band === 'green' ⇔ isGreen for swings (scoring.ts:63-64) — one check
+  // serves both row types.
+  const scoreColor = band === 'green' ? '#44CC44' : '#FFFFFF';
   const playerLabel = item.player_profile_id ? profileMap[item.player_profile_id] : null;
   const secondLine =
     playerLabel && !isIndividualTab ? `${playerLabel} · ${ratioText}` : ratioText;
