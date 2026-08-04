@@ -224,6 +224,21 @@ export const styles = StyleSheet.create({
     paddingVertical: 10,
     marginTop: 2,
   },
+  // Content-sized pill (History player-chip metrics). Confirm = TINTED
+  // orange, never solid — DESIGN_NOTES orange rule: solid is reserved for
+  // primary tappable CTAs, and this sits directly above the solid
+  // Record Again button. Downloading/Re-analyzing keep the idle pill.
+  convertPill: {
+    borderWidth: 1,
+    borderColor: '#333',
+    borderRadius: 16,
+    paddingVertical: 6,
+    paddingHorizontal: 14,
+  },
+  convertPillConfirm: {
+    borderColor: '#FF9500',
+    backgroundColor: '#FF950022',
+  },
   convertLinkText: {
     color: '#8E8E93',
     fontSize: 13,

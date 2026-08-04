@@ -366,18 +366,25 @@ export default function PuttingResultScreen(): React.ReactElement {
             onPress={onConvertToSwing}
             disabled={convertState === 'running'}
           >
-            <Text
+            <View
               style={[
-                styles.convertLinkText,
-                convertState === 'confirm' && styles.convertLinkTextConfirm,
+                styles.convertPill,
+                convertState === 'confirm' && styles.convertPillConfirm,
               ]}
             >
-              {convertState === 'running'
-                ? 'Re-analyzing…'
-                : convertState === 'confirm'
-                  ? 'Re-analyze as Full Swing? Your frame labels carry over.'
-                  : 'Wrong type? Re-analyze as Full Swing'}
-            </Text>
+              <Text
+                style={[
+                  styles.convertLinkText,
+                  convertState === 'confirm' && styles.convertLinkTextConfirm,
+                ]}
+              >
+                {convertState === 'running'
+                  ? 'Re-analyzing…'
+                  : convertState === 'confirm'
+                    ? 'Re-analyze as Full Swing? Your frame labels carry over.'
+                    : 'Wrong type? Re-analyze as Full Swing'}
+              </Text>
+            </View>
             {convertState === 'error' && convertError != null && (
               <Text style={styles.convertErrorText}>{convertError}</Text>
             )}
@@ -618,6 +625,20 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingVertical: 8,
     marginBottom: 10,
+  },
+  // Content-sized pill (History player-chip metrics). Confirm = TINTED
+  // orange, never solid — DESIGN_NOTES orange rule: solid is reserved for
+  // primary tappable CTAs. Re-analyzing keeps the idle pill.
+  convertPill: {
+    borderWidth: 1,
+    borderColor: '#333',
+    borderRadius: 16,
+    paddingVertical: 6,
+    paddingHorizontal: 14,
+  },
+  convertPillConfirm: {
+    borderColor: '#FF9500',
+    backgroundColor: '#FF950022',
   },
   convertLinkText: {
     color: '#8E8E93',

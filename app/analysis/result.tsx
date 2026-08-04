@@ -1257,22 +1257,29 @@ export default function ResultScreen() {
                 disabled={convertState === 'downloading' || convertState === 'running'}
                 activeOpacity={0.7}
               >
-                <Text
+                <View
                   style={[
-                    styles.convertLinkText,
-                    convertState === 'confirm' && styles.convertLinkTextConfirm,
+                    styles.convertPill,
+                    convertState === 'confirm' && styles.convertPillConfirm,
                   ]}
                 >
-                  {/* downloading → running swaps the STRING in this same
-                      element — no remount/flicker between the two phases. */}
-                  {convertState === 'downloading'
-                    ? 'Downloading video…'
-                    : convertState === 'running'
-                      ? 'Re-analyzing…'
-                      : convertState === 'confirm'
-                        ? 'Re-analyze as Putt? Your frame labels carry over.'
-                        : 'Wrong type? Re-analyze as Putt'}
-                </Text>
+                  <Text
+                    style={[
+                      styles.convertLinkText,
+                      convertState === 'confirm' && styles.convertLinkTextConfirm,
+                    ]}
+                  >
+                    {/* downloading → running swaps the STRING in this same
+                        element — no remount/flicker between the two phases. */}
+                    {convertState === 'downloading'
+                      ? 'Downloading video…'
+                      : convertState === 'running'
+                        ? 'Re-analyzing…'
+                        : convertState === 'confirm'
+                          ? 'Re-analyze as Putt? Your frame labels carry over.'
+                          : 'Wrong type? Re-analyze as Putt'}
+                  </Text>
+                </View>
                 {convertState === 'error' && convertError != null && (
                   <Text style={styles.convertErrorText}>{convertError}</Text>
                 )}
