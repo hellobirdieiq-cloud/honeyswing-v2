@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, Pressable, TextInput, StyleSheet } from 'react-native';
-import type { LabelEvent, LabelSaveState } from './PhaseLabelBar';
+import { DELTA_WARN, type LabelEvent, type LabelSaveState } from './PhaseLabelBar';
 import { LabelScrubber } from './LabelScrubber';
 import { isStampModified } from '@/lib/labelDirtyState';
 
@@ -27,23 +27,31 @@ import { isStampModified } from '@/lib/labelDirtyState';
  * FIX 6a: label mode = PAUSED — the host pauses on expand and hides the play
  * button while expanded; every seek issued from this overlay stays paused.
  *
- * Interaction contract (v3 — nav chips + explicit stamp row):
- *   - PHASE CHIPS = PURE NAVIGATION: tap = paused seek to the chip's current
- *     frame (operator stamp if present, else detected). Chips NEVER stamp
- *     and hold no selection state; their treatments (green saved, amber
- *     modified-unsaved, ✓/fN title) are display-only.
- *   - STAMP ROW ("Mark as: [TA][TOP][IMP][FIN]", between scrubber and chips,
- *     always visible while expanded) is the ONLY stamp path: tap stamps that
- *     phase at the CURRENT playhead frame (latest-wins), confirmed by the
- *     FLASH_MS highlight on the corresponding chip. The four mini buttons
- *     are visually identical at all times. NO seek in the stamp path.
- *   - Delta tokens below the video (LabelControlsBelow) stay the ONLY route
- *     to the app's detected guess (tap = paused seek).
+ * Interaction contract (v4 — sourced two-line chips + verb-prefixed rows):
+ *   - PHASE CHIPS ("Go to:" row) = PURE NAVIGATION: tap = paused seek to the
+ *     chip's current frame (operator stamp if present, else detected). Chips
+ *     NEVER stamp and hold no selection state. The title names its SOURCE:
+ *     line 1 = full phase word, line 2 = "You N" (stamped) / "Auto N"
+ *     (detected only) / "—" dimmed (neither — the tap no-ops). Green saved /
+ *     amber modified-unsaved treatments are display-only.
+ *   - STAMP ROW ("Mark as: [Takeaway][Top][Impact][Finish]", between scrubber
+ *     and chips, always visible while expanded) is the ONLY stamp path: tap
+ *     stamps that phase at the CURRENT playhead frame (latest-wins),
+ *     confirmed by the FLASH_MS highlight on the corresponding chip. The
+ *     four mini buttons are visually identical at all times. NO seek in the
+ *     stamp path.
+ *   - Delta tokens below the video (LabelControlsBelow) also seek to the
+ *     detected frame (tap = paused seek).
+ * Both rows' Texts set allowFontScaling={false}: the four-across widths are
+ * computed for Menlo 11pt at 375pt screens (sub-5pt margins) — Dynamic Type
+ * scaling would clip or wrap this dense operator control. Deliberate
+ * accessibility tradeoff, scoped to this panel only; do NOT set it globally.
  * This DIVERGES from PhaseLabelBar's two-tap arm — the putting screen keeps
  * that panel unchanged; reconcile in the P-103 extraction.
  */
 
-const DELTA_WARN = 3;
+// DELTA_WARN imported from PhaseLabelBar — one batch-±3 contract, see the
+// EXTERNAL ASSUMPTION note on its export.
 const FLASH_MS = 600;
 /** 3a confirm-reset escape (EXTERNAL-ASSUMPTION tunable): the armed
  *  "Confirm reset?" state auto-reverts to "Reset labels" after this long. */
@@ -62,6 +70,29 @@ const STAMP_ROW_HEIGHT = 24;
  *  54+24 = 78 vs the previous 66+10 = 76 — ~2pt more video covered, the
  *  compression floor with chips pinned at 50pt. */
 const SCRUBBER_CHIP_GAP = 0;
+/** Fixed prefix column shared by BOTH verb rows ("Mark as:" / "Go to:").
+ *  A FIXED width — not intrinsic — is what makes the four flex:1 columns
+ *  start at the same x with the same width in both rows, so each stamp
+ *  button sits directly above its phase chip. EXTERNAL ASSUMPTION
+ *  (estimate): the wider prefix "Mark as:" measures ~46pt at 11pt system
+ *  semibold; 50 leaves slack — verify no clip on device (numberOfLines={1}
+ *  turns an overflow into visible truncation, not a row-height break). */
+const PREFIX_COL_WIDTH = 50;
+/** Customer-facing phase words (stamp buttons + chip title line). Full words
+ *  per owner decision — "TA" was the only truly cryptic tag; hosts keep the
+ *  short LabelEvent.label (ev.key is the lookup, label the fallback).
+ *  Width-checked at 375pt screens (stage = screenW−48): worst chip line is
+ *  8 Menlo-11 chars ("Takeaway" / "Auto 350") = 53.0pt vs a 57.25pt text
+ *  box behind the shared 50pt prefix column (chip paddingHorizontal 0 —
+ *  centered text keeps its own inset) — holds only while frame numbers stay
+ *  ≤3 digits (4s clips at ≤120fps → ≤480 frames) and fonts don't scale
+ *  (allowFontScaling={false} on these rows). */
+const PHASE_WORDS: Record<string, string> = {
+  takeaway: 'Takeaway',
+  top: 'Top',
+  impact: 'Impact',
+  follow_through: 'Finish',
+};
 
 export function VideoLabelOverlay({
   events,
@@ -255,7 +286,9 @@ export function VideoLabelOverlay({
           current frame is NOT repeated here — the top-center counter pill
           already shows it. */}
       <View style={styles.stampRow}>
-        <Text style={styles.stampLabel}>Mark as:</Text>
+        <Text style={styles.stampLabel} allowFontScaling={false} numberOfLines={1}>
+          Mark as:
+        </Text>
         {events.map((ev) => (
           <Pressable
             key={ev.key}
@@ -263,15 +296,21 @@ export function VideoLabelOverlay({
             hitSlop={{ top: 6, bottom: 6 }}
             onPress={() => onStampTap(ev.key)}
           >
-            <Text style={styles.stampBtnText}>{ev.label}</Text>
+            <Text style={styles.stampBtnText} allowFontScaling={false}>
+              {PHASE_WORDS[ev.key] ?? ev.label}
+            </Text>
           </Pressable>
         ))}
       </View>
 
-      {/* Bottom chip row — one line, fixed height. v3: tap = paused seek to
+      {/* Bottom chip row — one line, fixed height. v4: tap = paused seek to
           the chip's current frame (stamp wins over detected) — navigation
-          only; the stamp row above is the sole stamp path. */}
+          only ("Go to:"); the stamp row above is the sole stamp path. Titles
+          name their source: "You N" / "Auto N" / dimmed "—". */}
       <View style={styles.chipRow}>
+        <Text style={styles.stampLabel} allowFontScaling={false} numberOfLines={1}>
+          Go to:
+        </Text>
         {events.map((ev) => {
           const stamped = labels[ev.key];
           const flashing = flashKey === ev.key;
@@ -279,6 +318,15 @@ export function VideoLabelOverlay({
           // until Save commits. Saved-and-equal stays green; never-saved
           // stamps keep the standard stamped treatment.
           const modified = isStampModified(ev.key, labels, savedLabels ?? null);
+          // Neither a stamp nor a detected frame: the tap no-ops (onChipTap
+          // guard) — dim the whole chip so it reads non-interactive. Kept a
+          // plain Pressable on purpose; no disabled prop.
+          const idle = stamped == null && ev.detectedFrame == null;
+          const lineState = [
+            stamped != null && styles.chipTextStamped,
+            modified && styles.chipTextModified,
+            idle && styles.chipTextIdle,
+          ];
           return (
             <Pressable
               key={ev.key}
@@ -290,14 +338,15 @@ export function VideoLabelOverlay({
               ]}
               onPress={() => onChipTap(ev)}
             >
-              <Text
-                style={[
-                  styles.chipTitle,
-                  stamped != null && styles.chipTitleStamped,
-                  modified && styles.chipTitleModified,
-                ]}
-              >
-                {stamped != null ? `✓ ${ev.label} f${stamped}` : ev.label}
+              <Text style={[styles.chipTitle, ...lineState]} allowFontScaling={false}>
+                {PHASE_WORDS[ev.key] ?? ev.label}
+              </Text>
+              <Text style={[styles.chipSub, ...lineState]} allowFontScaling={false}>
+                {stamped != null
+                  ? `You ${stamped}`
+                  : ev.detectedFrame != null
+                    ? `Auto ${ev.detectedFrame}`
+                    : '—'}
               </Text>
             </Pressable>
           );
@@ -385,7 +434,7 @@ export function LabelControlsBelow({
               }}
             >
               <Text style={styles.deltaLabel}>
-                {ev.label}{' '}
+                {PHASE_WORDS[ev.key] ?? ev.label}{' '}
                 <Text style={[styles.deltaValue, warn && styles.deltaWarn]}>
                   {delta != null
                     ? `Δ${delta > 0 ? '+' : ''}${delta}`
@@ -549,6 +598,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.6)',
   },
   stampLabel: {
+    width: PREFIX_COL_WIDTH, // fixed: column alignment across the two rows
     color: '#999',
     fontSize: 11,
     fontWeight: '600',
@@ -574,6 +624,7 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     flexDirection: 'row',
+    alignItems: 'center', // centers the "Go to:" prefix against the 50pt chips
     gap: 6,
     paddingVertical: 2,
     paddingHorizontal: 8,
@@ -581,11 +632,12 @@ const styles = StyleSheet.create({
   },
   chip: {
     flex: 1,
-    height: 50, // fixed: matches the panel's two-line chip — no layout jump on stamp
+    height: 50, // fixed — no layout jump on stamp; two Menlo-11 lines ≈ 26pt fit inside
     borderWidth: 1,
     borderColor: '#333',
     borderRadius: 8,
-    paddingHorizontal: 4,
+    paddingHorizontal: 0, // width budget — see the PHASE_WORDS note; centered
+    //                       text keeps a ≥2pt visual inset from the border
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -602,17 +654,31 @@ const styles = StyleSheet.create({
   chipFlash: {
     backgroundColor: '#FFD60A33',
   },
+  // Two-line chip title: line 1 phase word (white), line 2 source + frame
+  // ("You N" / "Auto N" / "—"). fontSize 11 is the computed-width floor for
+  // full words behind the row prefix — do not raise without re-running the
+  // width math in the PHASE_WORDS note.
   chipTitle: {
     color: '#FFF',
-    fontSize: 13,
+    fontSize: 11,
     fontFamily: 'Menlo',
     fontWeight: '700',
   },
-  chipTitleStamped: {
+  chipSub: {
+    color: '#999', // detected-only default — the machine guess recedes vs "You"
+    fontSize: 11,
+    fontFamily: 'Menlo',
+    fontWeight: '700',
+  },
+  chipTextStamped: {
     color: '#30D158',
   },
-  chipTitleModified: {
+  chipTextModified: {
     color: '#FFD60A',
+  },
+  // Neither source has a frame — dim to read non-interactive (tap no-ops).
+  chipTextIdle: {
+    color: '#5A5A5E',
   },
   // ── below-stage ──
   belowContainer: {
@@ -621,16 +687,22 @@ const styles = StyleSheet.create({
     padding: 12,
     marginTop: 8,
   },
+  // Full phase words (PHASE_WORDS — one vocabulary with the stage rows).
+  // Width-checked at 375pt: four tokens with 2-digit deltas = 296.9pt vs a
+  // 303pt line (label 11 + value 13, gap 8) — single line. Two 3-digit
+  // deltas (possible ≤480 frames) can exceed it: flexWrap stays as the
+  // graceful path, which is also why this row does NOT set
+  // allowFontScaling={false} — it wraps rather than clips.
   deltaLine: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 12,
+    gap: 8,
     paddingVertical: 2,
   },
   // Δ value carries the visual weight; the phase label recedes.
   deltaLabel: {
     color: '#777',
-    fontSize: 12,
+    fontSize: 11,
     fontFamily: 'Menlo',
   },
   deltaValue: {

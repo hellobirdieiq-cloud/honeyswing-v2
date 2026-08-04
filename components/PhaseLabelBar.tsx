@@ -31,7 +31,13 @@ export type LabelEvent = {
 
 export type LabelSaveState = 'disabled' | 'ready' | 'saving' | 'saved';
 
-const DELTA_WARN = 3;
+/** EXTERNAL ASSUMPTION — display mirror of the batch validator's verdict
+ *  tolerance (scripts/validate-phase-rules.ts TOLERANCE_FRAMES = 3): a delta
+ *  the batch gate would fail as a detector miss is the delta these panels
+ *  highlight. ONE contract, three sites — exported so VideoLabelOverlay
+ *  renders the same threshold; if TOLERANCE_FRAMES is ever recalibrated,
+ *  change this with it. */
+export const DELTA_WARN = 3;
 const FLASH_MS = 600;
 
 interface Props {
