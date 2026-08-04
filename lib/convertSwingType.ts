@@ -46,6 +46,7 @@ import {
   setCurrentPuttResult,
   setCurrentPuttSwingId,
   setCurrentPuttCorrections,
+  setCurrentPuttSavedLabels,
   clearCurrentPuttResult,
 } from './puttResultStore';
 import { clearCurrentSwingMotion } from './swingMotionStore';
@@ -173,6 +174,15 @@ export async function convertToPutt(args: {
       });
       if (carried?.corrections) {
         setCurrentPuttCorrections(carried.corrections, token);
+      }
+      // Raw stamps for the label bar (P-106): seeded even FIN-only (no
+      // corrections) so a later putt save still carries carried_finish
+      // forward through its rebuilt payload.
+      if (carried) {
+        setCurrentPuttSavedLabels(
+          { labels: carried.carriedLabels, carriedFinish: carried.carriedFinish },
+          token,
+        );
       }
       clearCurrentSwingMotion();
     }

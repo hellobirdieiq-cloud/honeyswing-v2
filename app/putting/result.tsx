@@ -15,7 +15,11 @@ import SwingSkeletonCanvas from '@/components/SwingSkeletonCanvas';
 import PuttingShaftOverlay from '@/components/PuttingShaftOverlay';
 import PhaseLabelBar from '@/components/PhaseLabelBar';
 import { usePuttSource, type PuttEventFrames } from './usePuttSource';
-import { setCurrentPuttCorrections, type PuttCorrections } from '@/lib/puttResultStore';
+import {
+  setCurrentPuttCorrections,
+  setCurrentPuttSavedLabels,
+  type PuttCorrections,
+} from '@/lib/puttResultStore';
 import { supabase } from '@/lib/supabase';
 import { APP_VERSION } from '@/lib/appVersion';
 import { CAPTURE_FPS, ANALYZER_DECIMATION } from '@/lib/cameraFormat';
@@ -83,6 +87,14 @@ export default function PuttingResultScreen(): React.ReactElement {
     setSeeded(true);
     setCorrections(source.corrections);
     if (source.corrections) setCardView('yours');
+    // P-106 one-shot label-bar seed from the RAW saved stamps (incl. labels
+    // carried through a type conversion): re-saves then EXTEND the saved map
+    // instead of clobbering it (full-swing seeding precedent). Never
+    // overwrites stamps the operator already made this session.
+    const saved = source.savedLabels;
+    if (saved && Object.keys(saved.labels).length > 0) {
+      setLabels((prev) => (Object.keys(prev).length === 0 ? saved.labels : prev));
+    }
   }, [seeded, source]);
 
   const ready = source.status === 'ready' ? source : null;
@@ -127,6 +139,7 @@ export default function PuttingResultScreen(): React.ReactElement {
     smoothed,
     shaftLenPx,
     analysisWidth,
+    savedLabels,
     captureToken,
   } = source;
   const hasPlayback = !!(ready?.videoUri || ready?.videoStoragePath);
@@ -236,6 +249,11 @@ export default function PuttingResultScreen(): React.ReactElement {
       stampedLabels[k] = v;
       deltas[k] = detected[k] != null ? v - (detected[k] as number) : null;
     }
+    // carried_finish (a swing-mode finish stamp parked by a type conversion)
+    // is not editable in the putt bar but MUST ride every rebuilt payload —
+    // merge_swing_debug replaces this key wholesale, so omitting it here
+    // would silently destroy it (P-106).
+    const carriedFinish = savedLabels?.carriedFinish ?? null;
     const { error: rpcError } = await supabase.rpc('merge_swing_debug', {
       swing_id: swingId,
       patch: {
@@ -247,6 +265,7 @@ export default function PuttingResultScreen(): React.ReactElement {
           step_ms: stepMs,
           app_version: APP_VERSION,
           labeled_at_ms: Date.now(),
+          ...(carriedFinish != null ? { carried_finish: carriedFinish } : {}),
         },
       },
     });
@@ -279,6 +298,12 @@ export default function PuttingResultScreen(): React.ReactElement {
     // The store belongs to the LIVE capture — history saves stay local.
     if (isLive && captureToken != null) {
       setCurrentPuttCorrections(saved, captureToken);
+      // Keep the raw-stamps mirror current so a remount re-seeds the bar
+      // with what was just persisted (P-106).
+      setCurrentPuttSavedLabels(
+        { labels: stampedLabels, carriedFinish },
+        captureToken,
+      );
     }
     setCorrections(saved);
     setCardView('yours');

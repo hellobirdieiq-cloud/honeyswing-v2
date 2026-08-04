@@ -40,9 +40,23 @@ export type PuttCorrections = {
   score: number | null;
 };
 
+/**
+ * The RAW saved stamp map (P-106) — what the label bar seeds from and what a
+ * re-save must extend. Distinct from PuttCorrections.effectiveFrames, which
+ * merges detected in and is unusable for seeding. `carriedFinish` = a
+ * swing-mode finish stamp parked through a swing→putt conversion; the putt
+ * model can't edit it, but every putt re-save must carry it forward (the
+ * rebuilt putting_operator_labels payload replaces the key wholesale).
+ */
+export type SavedPuttLabels = {
+  labels: Partial<Record<'takeaway' | 'top' | 'impact', number>>;
+  carriedFinish: number | null;
+};
+
 let current: PuttResultData | null = null;
 let currentSwingId: string | null = null;
 let currentCorrections: PuttCorrections | null = null;
+let currentSavedLabels: SavedPuttLabels | null = null;
 let captureToken = 0;
 const swingIdListeners = new Set<(id: string | null) => void>();
 
@@ -51,6 +65,7 @@ export function setCurrentPuttResult(data: PuttResultData): number {
   current = data;
   currentSwingId = null;
   currentCorrections = null;
+  currentSavedLabels = null;
   captureToken += 1;
   for (const l of swingIdListeners) l(null);
   return captureToken;
@@ -101,10 +116,27 @@ export function getCurrentPuttCorrections(): PuttCorrections | null {
   return currentCorrections;
 }
 
+/** Raw saved stamps (P-106 label-bar seeding). Guarded by the same token. */
+export function setCurrentPuttSavedLabels(
+  saved: SavedPuttLabels | null,
+  forToken: number,
+): void {
+  if (forToken !== captureToken) {
+    console.warn('[puttResultStore] stale savedLabels ignored', { forToken, captureToken });
+    return;
+  }
+  currentSavedLabels = saved;
+}
+
+export function getCurrentPuttSavedLabels(): SavedPuttLabels | null {
+  return currentSavedLabels;
+}
+
 export function clearCurrentPuttResult(): void {
   current = null;
   currentSwingId = null;
   currentCorrections = null;
+  currentSavedLabels = null;
   captureToken += 1;
   for (const l of swingIdListeners) l(null);
 }

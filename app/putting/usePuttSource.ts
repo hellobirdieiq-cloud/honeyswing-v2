@@ -25,9 +25,11 @@ import {
   getCurrentPuttResult,
   getCurrentPuttCaptureToken,
   getCurrentPuttCorrections,
+  getCurrentPuttSavedLabels,
   getCurrentPuttSwingId,
   subscribeCurrentPuttSwingId,
   type PuttCorrections,
+  type SavedPuttLabels,
 } from '@/lib/puttResultStore';
 
 export type PuttEventFrames = {
@@ -55,6 +57,10 @@ export type PuttSource =
       shaftLenPx: number | null;
       analysisWidth: number;
       corrections: PuttCorrections | null;
+      /** RAW saved stamp map + parked carried_finish (P-106): what the label
+       * bar seeds from and what a re-save must extend/carry forward. Distinct
+       * from corrections.effectiveFrames (which merges detected in). */
+      savedLabels: SavedPuttLabels | null;
       /** Live only — guards store writes; null in history mode. */
       captureToken: number | null;
     };
@@ -172,6 +178,26 @@ export function usePuttSource(swingId: string | undefined): PuttSource {
         corrections = { effectiveFrames: effective, tempo, score: num(record.score) };
       }
 
+      // P-106: raw stamps for label-bar seeding + re-save extension —
+      // independent of the corrections gate (a FIN-only carried row has no
+      // corrections but its carried_finish must still ride every re-save).
+      let savedLabels: SavedPuttLabels | null = null;
+      if (labelsRec && typeof labelsRec === 'object') {
+        const raw: SavedPuttLabels['labels'] = {};
+        if (stamped && typeof stamped === 'object') {
+          const t = num(stamped.takeaway);
+          if (t != null) raw.takeaway = t;
+          const tp = num(stamped.top);
+          if (tp != null) raw.top = tp;
+          const im = num(stamped.impact);
+          if (im != null) raw.impact = im;
+        }
+        const carriedFinish = num(labelsRec.carried_finish);
+        if (Object.keys(raw).length > 0 || carriedFinish != null) {
+          savedLabels = { labels: raw, carriedFinish };
+        }
+      }
+
       const ready: Ready = {
         status: 'ready',
         isLive: false,
@@ -187,6 +213,7 @@ export function usePuttSource(swingId: string | undefined): PuttSource {
         shaftLenPx: num(putting.shaft_len_px),
         analysisWidth: num(putting.analysis_width) ?? 480,
         corrections,
+        savedLabels,
         captureToken: null,
       };
       setHistorySource(ready);
@@ -226,6 +253,7 @@ export function usePuttSource(swingId: string | undefined): PuttSource {
     shaftLenPx: live.pipeline.shaftLenPx,
     analysisWidth: live.pipeline.analysisWidth,
     corrections: getCurrentPuttCorrections(),
+    savedLabels: getCurrentPuttSavedLabels(),
     captureToken: liveToken,
   };
 }

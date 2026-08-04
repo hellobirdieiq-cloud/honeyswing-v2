@@ -149,7 +149,14 @@ export function computeCarriedPuttLabels(args: {
   existingDebug: Record<string, unknown> | null;
   detectors: PuttingPipelineOutput['detectors'];
   stepMs: number;
-}): { payload: Record<string, unknown>; corrections: CarriedPuttCorrections | null } | null {
+}): {
+  payload: Record<string, unknown>;
+  corrections: CarriedPuttCorrections | null;
+  /** Typed mirrors of the payload's labels/carried_finish (P-106 store
+   * seeding — present even when corrections is null, e.g. FIN-only). */
+  carriedLabels: Partial<Record<CarryKey, number>>;
+  carriedFinish: number | null;
+} | null {
   const { existingDebug, detectors, stepMs } = args;
   const blob = asRecord(existingDebug?.operator_labels);
   if (!blob) return null;
@@ -201,7 +208,7 @@ export function computeCarriedPuttLabels(args: {
     corrections = { effectiveFrames, tempo, score: tempoBandScore(tempo?.ratio ?? null) };
   }
 
-  return { payload, corrections };
+  return { payload, corrections, carriedLabels: labels, carriedFinish };
 }
 
 /** The full-swing phase model's 5 keys — the detected snapshot must always

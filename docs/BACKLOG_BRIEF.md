@@ -514,6 +514,26 @@ degenerate-tempo/malformed/labeled-round-trip (101 asserts). Companion
 P-106 (putt label-bar seeding — protects carried labels from
 partial-re-save clobber) built THIS session as a separate commit.
 
+**P-106 — putt label-bar seeding from saved labels** ✅ (2026-08-03, built as
+the label-carry companion — owner pulled it into the carry session: the first
+partial putt re-save otherwise replaced putting_operator_labels wholesale and
+destroyed carried labels + carried_finish, the exact loss the carry feature
+exists to prevent; full-swing closed the identical hole at P-101)
+WHAT: usePuttSource ready-state gains `savedLabels: SavedPuttLabels | null` —
+the RAW stamped map + parked carried_finish (distinct from
+corrections.effectiveFrames, which merges detected in and is unusable for
+seeding); history = parsed from the blob independent of the corrections gate
+(FIN-only rows carry too), live = NEW token-guarded puttResultStore slot
+(setCurrentPuttSavedLabels; cleared on new capture/clear; written by the putt
+save and by convertToPutt's live carry seed — computeCarriedPuttLabels return
+gained typed carriedLabels/carriedFinish mirrors). Putt result screen: the
+existing one-shot seeded effect now also seeds the label bar (functional
+updater — never overwrites in-session stamps); re-saves EXTEND the saved map
+via seeding (full-swing precedent: explicit Reset remains the deliberate
+shrink path); the rebuilt save payload always carries carried_finish forward.
+WHERE: app/putting/usePuttSource.ts, app/putting/result.tsx,
+lib/puttResultStore.ts, lib/convertSwingType(.ts/Builders.ts).
+
 **P-105 — history swing→putt type conversion (signed-URL downloader)** 🔄
 (logged at type-mismatch repair v1, 2026-07-22; BUILT 2026-07-23 — device check
 owed, checklist item 32 in the dapper-lemon plan)
