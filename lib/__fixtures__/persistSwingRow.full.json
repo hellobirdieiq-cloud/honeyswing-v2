@@ -1457,35 +1457,6 @@
     "y": -0.975,
     "z": 0.11499999999999999
   },
-  "watch_imu": [
-    {
-      "t": 0,
-      "ax": 0.01,
-      "ay": -0.98,
-      "az": 0.12,
-      "gx": 0.001,
-      "gy": 0.002,
-      "gz": 0.003
-    },
-    {
-      "t": 10,
-      "ax": 0.02,
-      "ay": -0.97,
-      "az": 0.11,
-      "gx": 0.002,
-      "gy": 0.003,
-      "gz": 0.004
-    },
-    {
-      "t": 20,
-      "ax": 0.03,
-      "ay": -0.96,
-      "az": 0.1,
-      "gx": 0.003,
-      "gy": 0.004,
-      "gz": 0.005
-    }
-  ],
   "frame_count": 12,
   "duration_ms": 92,
   "fps_actual": 130.96147549929063,
@@ -1902,7 +1873,6 @@
     "lead_wrist_hinge": null,
     "synthetic_clubhead_path": null,
     "face_to_path": null,
-    "watch_imu_present": false,
     "tipFrequency": {
       "windowMin": 60,
       "ageTier": "youth",
@@ -1948,16 +1918,6 @@
       "analyze_ms": 50,
       "persist_ms": null
     },
-    "stop_origin": "window_timer",
-    "watch_imu": {
-      "sampleCount": 3,
-      "durationMs": 20,
-      "peakAccel": 0.98,
-      "wornWrist": "lead",
-      "clockNote": "watch t is absolute watch-mono ms (CMDeviceMotion.timestamp domain); aligned to video time via clock-sync offset + phoneMonoAtVideoStart (see alignment block, syncConfidence). Impact-spike correction is Phase B.",
-      "alignment": null
-    },
-    "capture_seq": 7,
-    "imu_only": false
+    "stop_origin": "window_timer"
   }
 }

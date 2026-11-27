@@ -6,16 +6,8 @@
  * imports these back.
  */
 import type { PostgrestError } from '@supabase/supabase-js';
-import type { Json } from '@/lib/database.types';
 import type { PoseFrame, NormalizedJoint, JointName } from '../../pose/PoseTypes';
 import type { DetectedPhase } from './phaseDetection';
-import {
-  WORN_WRIST,
-  WATCH_IMU_CLOCK_NOTE,
-  type WatchImuReading,
-  type WatchImuMeasured,
-  type WatchImuAlignment,
-} from './watchImu';
 import { isGoodFrame } from './captureValidity';
 
 export type InsertFailClass =
@@ -44,28 +36,6 @@ export function classifyInsertError(
   }
   if (thrown) return 'network';
   return 'unknown';
-}
-
-/**
- * Watch IMU payload persisted alongside a swing: the raw stream, the measured summary, and
- * (watch-primary) the clock-sync alignment block + captureSeq for the seq→swing late-join map.
- */
-export interface WatchImuPersist {
-  readings: WatchImuReading[];
-  summary: WatchImuMeasured;
-  alignment?: WatchImuAlignment | null;
-  captureSeq?: number | null;
-}
-
-/** Assemble the swing_debug.watch_imu block (summary + assumption + clock note + alignment). */
-export function buildWatchImuDebug(watchImu: WatchImuPersist | null | undefined): Json | null {
-  if (!watchImu || watchImu.readings.length === 0) return null;
-  return {
-    ...watchImu.summary,
-    wornWrist: WORN_WRIST, // EXTERNAL_ASSUMPTION — no wrist detection (Phase 5)
-    clockNote: WATCH_IMU_CLOCK_NOTE,
-    alignment: watchImu.alignment ?? null,
-  } as unknown as Json;
 }
 
 export function calcPoseSuccessRate(frames: PoseFrame[]): number {

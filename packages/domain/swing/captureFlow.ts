@@ -5,8 +5,6 @@
  * No logic changes; useSwingCapture.ts calls these.
  */
 import type { CaptureClassification } from './captureValidity';
-import type { WatchImuReading, WatchImuMeasured, WatchImuAlignment } from './watchImu';
-import type { WatchImuPersist } from './swingRowBuilders';
 
 export type CapturePhase = 'idle' | 'countdown' | 'capturing' | 'processing' | 'complete' | 'error' | 'weak';
 
@@ -86,21 +84,6 @@ export function selectLeadWristForGrip<Joint>(
 }
 
 /**
- * Watch-IMU persist payload: present only when a summary was measured AND readings
- * arrived; otherwise null (persistSwing then writes no watch_imu block).
- */
-export function buildWatchImuPersistPayload(
-  readings: WatchImuReading[],
-  summary: WatchImuMeasured | null,
-  alignment: WatchImuAlignment | null,
-  captureSeq: number | null,
-): WatchImuPersist | null {
-  return summary && readings.length > 0
-    ? { readings, summary, alignment, captureSeq }
-    : null;
-}
-
-/**
  * Drift-telemetry gate: fires only for a persisted swing with a clean extraction
  * and both native measurements present. Returns the validated (narrowed) inputs,
  * or null when any input disqualifies.
@@ -152,25 +135,4 @@ export function planOutboxReconcile(
   if (held) return { action: 'hold', ids };
   if (ids.length > 0) return { action: 'abandon', ids };
   return { action: 'none', ids };
-}
-
-export interface WatchAutoStartEvaluation {
-  fresh: boolean;
-  shouldStart: boolean;
-}
-
-/**
- * Watch-initiated auto-start gate: only a fresh `started` signal, received while
- * pre-armed and idle, may start a recording. `fresh` is returned alongside the
- * decision so the caller's no-auto-start log reports it without recomputing the
- * threshold (freshnessMs is caller-supplied to keep this module graph-free).
- */
-export function evaluateWatchAutoStart(args: {
-  startedAgeMs: number;
-  freshnessMs: number;
-  preArmed: boolean;
-  phase: CapturePhase;
-}): WatchAutoStartEvaluation {
-  const fresh = args.startedAgeMs <= args.freshnessMs;
-  return { fresh, shouldStart: args.preArmed && fresh && args.phase === 'idle' };
 }

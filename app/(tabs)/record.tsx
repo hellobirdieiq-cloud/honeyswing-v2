@@ -20,7 +20,6 @@ import type { CameraGuidanceColor } from '../../lib/cameraGuidance';
 import { checkSwingLimit } from '../../lib/swingLimit';
 import { useTiltCapture } from '../../lib/useTiltCapture';
 import { useSwingCapture } from '../../lib/useSwingCapture';
-import { getWatchCaptureEnabled } from '../../lib/watchCaptureSetting';
 import { GOLD } from '../../lib/colors';
 import {
   getProfiles,
@@ -116,27 +115,8 @@ export default function RecordTab() {
   const swingModeRef = useRef(swingMode);
   swingModeRef.current = swingMode;
 
-  // Phase C: the "Ready (watch)" pill renders only when watch capture is
-  // actually in play. The ONLY existing JS-side signal is the settings toggle
-  // (getWatchCaptureEnabled — toggle OFF means every watch path no-ops and
-  // WCSession is never activated, lib/useWatchImuCapture.ts header). TRUE
-  // WCSession paired/reachable state is not exposed by HoneyWatchImuModule;
-  // surfacing it would be new native behavior (out of Phase C scope).
-  // Conservative default false = hidden. Re-resolved on focus so a settings
-  // change is picked up without a remount.
-  const [watchPillVisible, setWatchPillVisible] = useState(false);
-
   // #11 face-on setup guide — per-session show/hide (resets ON each mount; not persisted).
   const [showGuide, setShowGuide] = useState(true);
-
-  useEffect(() => {
-    if (!isFocused) return;
-    let cancelled = false;
-    getWatchCaptureEnabled()
-      .then((v) => { if (!cancelled) setWatchPillVisible(v); })
-      .catch(() => { if (!cancelled) setWatchPillVisible(false); });
-    return () => { cancelled = true; };
-  }, [isFocused]);
 
   // Active-kid chip — second UI entry point to the SAME primary-profile switch
   // (setPrimaryProfile / getPrimaryProfile) that Settings + swing attribution use.
@@ -212,9 +192,6 @@ export default function RecordTab() {
   const {
     capturePhase,
     countdown,
-    preArmed,
-    enterReady,
-    exitReady,
     startCountdownCapture,
     startInstantCapture,
     finalizeCapture,
@@ -612,33 +589,9 @@ export default function RecordTab() {
         </View>
       )}
 
-      {/* Watch-primary pre-arm: tap Ready, then tap Start on the watch. A fresh watch
-          `started` auto-starts video; otherwise the chip just reminds you to start there.
-          Phase C: HIDDEN (not deleted) unless watch capture is enabled — frees the
-          top:102 slot for the Swing·Putt pill (which stacks below when both show). */}
-      {capturePhase === 'idle' && cameraReady && watchPillVisible && (
-        <TouchableOpacity
-          style={styles.preArmChip}
-          onPress={() => (preArmed ? exitReady() : enterReady())}
-          activeOpacity={0.7}
-        >
-          <View style={[styles.modeSegment, preArmed && styles.modeSegmentActive]}>
-            <Ionicons
-              name="watch-outline"
-              size={14}
-              color={preArmed ? '#1a1a1a' : 'rgba(255,255,255,0.5)'}
-            />
-            <Text style={[styles.modeSegmentText, preArmed && styles.modeSegmentTextActive]}>
-              {preArmed ? 'Ready — start from your watch' : 'Ready (watch)'}
-            </Text>
-          </View>
-        </TouchableOpacity>
-      )}
-
-      {/* Swing·Putt mode pill (Phase C, D2) — Putt lit ORANGE when active. Takes
-          the watch pill's slot when that pill is hidden; stacks below otherwise. */}
+      {/* Swing·Putt mode pill (Phase C, D2) — Putt lit ORANGE when active. */}
       {capturePhase === 'idle' && cameraReady && (
-        <View style={[styles.modeSegmentControl, { top: watchPillVisible ? 144 : 102 }]}>
+        <View style={[styles.modeSegmentControl, { top: 102 }]}>
           <TouchableOpacity
             style={[styles.modeSegment, swingMode === 'swing' && styles.modeSegmentActive]}
             onPress={() => setSwingMode('swing')}
@@ -751,7 +704,7 @@ const localStyles = StyleSheet.create({
   },
   guideToggle: {
     position: 'absolute',
-    top: 102, // below kidChip (top:60 right:16, ~34px tall); mirrors preArmChip's offset on the right rail
+    top: 102, // below kidChip (top:60 right:16, ~34px tall)
     right: 16,
     backgroundColor: 'rgba(0,0,0,0.55)',
     borderRadius: 20,

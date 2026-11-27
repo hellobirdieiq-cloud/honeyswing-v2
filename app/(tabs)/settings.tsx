@@ -15,7 +15,6 @@ import * as Updates from 'expo-updates';
 import { useUser, useAuth } from '@clerk/expo';
 import { linkCoach, unlinkCoach } from '../../lib/referralAttribution';
 import { setIsLeftHanded } from '../../lib/handedness';
-import { setWatchCaptureEnabled } from '../../lib/watchCaptureSetting';
 import { restorePurchases, ENTITLEMENT_ID } from '../../lib/purchases';
 import { applyAgeTier, type AgeTier } from '../../lib/ageTier';
 import { addProfile, deleteProfile, saveProfiles, setPrimaryProfile } from '../../lib/playerProfiles';
@@ -57,8 +56,6 @@ export default function SettingsScreen() {
     setCoachName,
     isLeftHanded,
     setIsLeftHandedState,
-    watchCapture,
-    setWatchCaptureState,
     ageTier,
     setAgeTierState,
     isCoach,
@@ -511,36 +508,6 @@ export default function SettingsScreen() {
           </View>
         </View>
       )}
-
-      <View style={styles.handednessSection}>
-        <Text style={styles.coachLabel}>Apple Watch capture (beta)</Text>
-        <View style={styles.toggleRow}>
-          <TouchableOpacity
-            style={[styles.toggleOption, !watchCapture && styles.optionSelected]}
-            onPress={() => {
-              setWatchCaptureState(false);
-              setWatchCaptureEnabled(false);
-            }}
-            activeOpacity={0.7}
-          >
-            <Text style={[styles.optionText, !watchCapture && styles.optionTextSelected]}>
-              Off
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[styles.toggleOption, watchCapture && styles.optionSelected]}
-            onPress={() => {
-              setWatchCaptureState(true);
-              setWatchCaptureEnabled(true);
-            }}
-            activeOpacity={0.7}
-          >
-            <Text style={[styles.optionText, watchCapture && styles.optionTextSelected]}>
-              On
-            </Text>
-          </TouchableOpacity>
-        </View>
-      </View>
 
       <View style={styles.restoreSection}>
         <TouchableOpacity

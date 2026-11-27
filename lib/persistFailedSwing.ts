@@ -49,7 +49,6 @@ export async function persistFailedSwing(
     null, // videoDurationMs
     null, // videoFrameCount
     null, // extractionTotalMs
-    null, // watchImu
     ctx.isLeftHanded,
   );
 

@@ -1,7 +1,7 @@
 /**
  * captureProcessing.ts — the post-recording pipeline, moved verbatim from
  * useSwingCapture.ts (Batch 5.1): outbox capture → pose extraction (90s timeout,
- * EXTRACTION_TIMEOUT_MS) → identity correction → watch-IMU alignment → analysis
+ * EXTRACTION_TIMEOUT_MS) → identity correction → analysis
  * → grip estimation → store writes → navigation (fires as soon as analysis +
  * video are ready — it does NOT await the persist insert, 3de790a) with
  * persistSwing → outbox reconcile → drift telemetry running concurrently.
@@ -33,8 +33,6 @@ import {
 } from './outbox';
 import { classifyCapture } from '@/packages/domain/swing/captureValidity';
 import type { ActiveProfileSnapshot } from './swingAttribution';
-import type { VideoAlignAnchor } from './useWatchImuCapture';
-import type { WatchImuReading, WatchImuMeasured, WatchImuAlignment } from '../packages/domain/swing/watchImu';
 import type { CameraGuidanceColor } from './cameraGuidance';
 import type { GravityReading } from '../packages/domain/swing/tiltCorrection';
 import { classifyGripFrames, releaseGripBuffer } from '../modules/vision-camera-pose/src';
@@ -51,25 +49,11 @@ import {
   deriveClassification,
   deriveFallbackGateReason,
   selectLeadWristForGrip,
-  buildWatchImuPersistPayload,
   planDriftEvent,
   planOutboxReconcile,
   type CapturePhase,
   type StopOrigin,
 } from '@/packages/domain/swing/captureFlow';
-
-/**
- * The watch surface the pipeline needs (narrow on purpose — the runtime object
- * is useWatchImuCapture's return; a fake with these five methods is enough to
- * exercise the pipeline).
- */
-export interface WatchCaptureApi {
-  getReadings(): Promise<WatchImuReading[]>;
-  getSummary(): WatchImuMeasured | null;
-  getAlignment(readings: WatchImuReading[], anchor: VideoAlignAnchor): Promise<WatchImuAlignment | null>;
-  getCurrentSeq(): number;
-  registerSwingId(seq: number, swingId: string | null): void;
-}
 
 /**
  * THIS capture's durable video-outbox entry, held BY VALUE with an
@@ -89,9 +73,8 @@ export interface PipelineVideoEntry {
  * REFS (never dereferenced at build time): gravityReadingsRef, isLeftHandedRef
  * and recordingStopFallbackTimerRef are written in finalizeCapture AFTER the
  * context is built at button-press — a by-value snapshot would silently read
- * stale data. Non-ref fields (watch, targetFps) are deliberately captured at
- * press time: identical to the closure the inline callback previously formed
- * (including the first-render staleness on the watch-initiated path).
+ * stale data. The non-ref field targetFps is deliberately captured at press
+ * time: identical to the closure the inline callback previously formed.
  */
 export interface CaptureProcessingContext {
   videoUriRef: MutableRefObject<'pending' | null | string>;
@@ -103,12 +86,10 @@ export interface CaptureProcessingContext {
   guidanceSnapshotRef: MutableRefObject<{ separation: number | null; color: CameraGuidanceColor | null }>;
   activeProfileSnapshotRef: MutableRefObject<ActiveProfileSnapshot | null>;
   recordIntentAtRef: MutableRefObject<number | null>;
-  captureOriginRef: MutableRefObject<'watch' | 'phone'>;
   recordingStopFallbackTimerRef: MutableRefObject<ReturnType<typeof setTimeout> | null>;
   // Written in finalizeCapture (after context build) — refs as refs, like the above.
   stopOriginRef: MutableRefObject<StopOrigin | null>;
   discardRequestedRef: MutableRefObject<boolean>;
-  watch: WatchCaptureApi;
   targetFps: number | undefined;
   /**
    * Phase C: capture mode snapshotted at button-press (beginRecording). By
@@ -145,11 +126,9 @@ export async function processRecordedVideo(video: VideoFile, ctx: CaptureProcess
     guidanceSnapshotRef,
     activeProfileSnapshotRef,
     recordIntentAtRef,
-    captureOriginRef,
     recordingStopFallbackTimerRef,
     stopOriginRef,
     discardRequestedRef,
-    watch,
     targetFps,
     updateCapturePhase,
     handleCaptureFailure,
@@ -256,7 +235,7 @@ export async function processRecordedVideo(video: VideoFile, ctx: CaptureProcess
 
     // ── PUTT MODE FORK (Phase C) ─────────────────────────────────────────
     // Everything above (outbox video capture, extraction, body-confirm,
-    // identity correction) is shared; everything below (watch IMU, full-swing
+    // identity correction) is shared; everything below (full-swing
     // analysis, grip, swing stores, persistSwing) is full-swing-only. The putt
     // branch runs the putting pipeline and returns — mode 'swing' falls
     // through byte-equivalent.
@@ -276,30 +255,11 @@ export async function processRecordedVideo(video: VideoFile, ctx: CaptureProcess
       source: 'rtmw-l-2d-v1',
       metadata: { fps: CAPTURE_FPS, durationMs: video.duration * 1000 },
     };
-    // Pull the paired-watch IMU blob now (post-extraction = maximal time for
-    // the transfer to land). Empty [] when toggle OFF / no watch / stale.
-    const tWatch = Date.now();
-    const watchReadings = await watch.getReadings();
-    const watchSummary = watch.getSummary();
-    const watchSeq = watch.getCurrentSeq();
-    const watchAlignment =
-      watchReadings.length > 0
-        ? await watch.getAlignment(watchReadings, {
-            videoDurationMs: video.duration * 1000,
-            recordIntentAtMs: recordIntentAtRef.current,
-            captureOrigin: captureOriginRef.current,
-          })
-        : null;
-    const watchFetchMs = Date.now() - tWatch;
-
     const t0 = Date.now();
     const analysis = analyzePoseSequence(
       sequence,
       isLeftHandedRef.current,
       gravityReadingsRef.current,
-      undefined,
-      undefined,
-      watchReadings,
     );
     analysisMs = Date.now() - t0;
 
@@ -353,7 +313,6 @@ export async function processRecordedVideo(video: VideoFile, ctx: CaptureProcess
     const pipelineMs = {
       extract_wall_ms: extractWallMs,
       analysis_ms: analysisMs,
-      watch_fetch_ms: watchFetchMs,
       grip_ms: gripMs,
       intent_to_persist_ms:
         recordIntentAtRef.current != null ? Date.now() - recordIntentAtRef.current : null,
@@ -378,7 +337,6 @@ export async function processRecordedVideo(video: VideoFile, ctx: CaptureProcess
       result.videoDurationMs ?? null,
       result.videoFrameCount ?? null,
       result.extractionTotalMs ?? null,
-      buildWatchImuPersistPayload(watchReadings, watchSummary, watchAlignment, watchSeq),
       activeProfileSnapshotRef.current?.isLeftHanded,
       stopOriginRef.current,
       result.extractionBreakdown ?? null,
@@ -393,8 +351,6 @@ export async function processRecordedVideo(video: VideoFile, ctx: CaptureProcess
       } else {
         console.warn('[persistSwing] skipped (no user)', { frames: poseFrames.length });
       }
-      // Record seq→swingId for the watch-IMU late-join map (and clear in-flight).
-      watch.registerSwingId(watchSeq, swingId);
       return swingId;
     }).catch((err) => {
       console.error('[persistSwing] FAILED', {
@@ -402,9 +358,6 @@ export async function processRecordedVideo(video: VideoFile, ctx: CaptureProcess
         frames: poseFrames.length,
         classification: classification?.validity ?? 'unknown',
       });
-      // Clear the in-flight seq even on failure so a late batch for this seq can still
-      // drain (→ IMU-only, since no swing row exists) rather than being suppressed.
-      watch.registerSwingId(watchSeq, null);
       return null;
     });
 

@@ -16,7 +16,6 @@ export const STORAGE_KEYS = {
   ageTier: 'honeyswing:ageTier',
   eventQueue: 'honeyswing:eventQueue',
   playerProfiles: 'honeyswing:playerProfiles',
-  appleWatchCapture: 'honeyswing:appleWatchCapture',
   // oldLocalProfileId -> adopted server id (append-only; written by
   // playerProfilesReconcile at sign-in, read by retroPersistHeldSwings to
   // remap held rows stamped before adoption).

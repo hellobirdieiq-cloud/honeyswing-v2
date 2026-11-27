@@ -12,13 +12,10 @@ import {
   deriveClassification,
   deriveFallbackGateReason,
   selectLeadWristForGrip,
-  buildWatchImuPersistPayload,
   planDriftEvent,
   planOutboxReconcile,
-  evaluateWatchAutoStart,
 } from './captureFlow';
 import type { CaptureClassification } from './captureValidity';
-import type { WatchImuReading, WatchImuMeasured } from './watchImu';
 
 let passed = 0;
 let failed = 0;
@@ -138,23 +135,6 @@ assertEq(selectLeadWristForGrip({ leftWrist: undefined, rightWrist: R }, false),
 assertEq(selectLeadWristForGrip({ leftWrist: L, rightWrist: undefined }, true), undefined, 'missing lead joint (lefty) passes through as undefined');
 
 // ---------------------------------------------------------------------------
-// buildWatchImuPersistPayload — payload iff summary measured AND readings present
-// ---------------------------------------------------------------------------
-
-group('buildWatchImuPersistPayload');
-const reading: WatchImuReading = { t: 1000, ax: 0.1, ay: 0.2, az: 0.3, gx: 0.4, gy: 0.5, gz: 0.6 };
-const summary: WatchImuMeasured = { sampleCount: 1, derivedHz: 200, maxAccelMagnitudeG: 1.5 };
-assertEq(buildWatchImuPersistPayload([], summary, null, 3), null, 'no readings → null');
-assertEq(buildWatchImuPersistPayload([reading], null, null, 3), null, 'no summary → null');
-assertEq(buildWatchImuPersistPayload([], null, null, 3), null, 'neither → null');
-const payload = buildWatchImuPersistPayload([reading], summary, null, 7);
-assert(payload !== null, 'readings + summary → payload');
-assert(payload?.readings.length === 1 && payload.readings[0] === reading, 'readings passed by reference');
-assertEq(payload?.summary, summary, 'summary passed by reference');
-assertEq(payload?.alignment, null, 'alignment null passes through');
-assertEq(payload?.captureSeq, 7, 'captureSeq passes through');
-
-// ---------------------------------------------------------------------------
 // planDriftEvent — gate: swingId + clean extraction + both numbers measured
 // ---------------------------------------------------------------------------
 
@@ -190,22 +170,6 @@ const nothing = planOutboxReconcile(null, null, null);
 assert(nothing.action === 'none' && nothing.ids.length === 0, 'no swingId + no ids → none');
 const videoOnly = planOutboxReconcile(null, 'video-1', null);
 assert(videoOnly.action === 'abandon' && videoOnly.ids[0] === 'video-1', 'null pose id filtered, video id survives');
-
-// ---------------------------------------------------------------------------
-// evaluateWatchAutoStart — fresh (<= threshold) AND pre-armed AND idle
-// ---------------------------------------------------------------------------
-
-group('evaluateWatchAutoStart');
-const go = evaluateWatchAutoStart({ startedAgeMs: 100, freshnessMs: 2500, preArmed: true, phase: 'idle' });
-assert(go.fresh && go.shouldStart, 'fresh + preArmed + idle → start');
-const boundary = evaluateWatchAutoStart({ startedAgeMs: 2500, freshnessMs: 2500, preArmed: true, phase: 'idle' });
-assert(boundary.fresh && boundary.shouldStart, 'ageMs == freshnessMs is fresh (<= semantics)');
-const stale = evaluateWatchAutoStart({ startedAgeMs: 2501, freshnessMs: 2500, preArmed: true, phase: 'idle' });
-assert(!stale.fresh && !stale.shouldStart, 'stale signal → fresh false, no start');
-const notArmed = evaluateWatchAutoStart({ startedAgeMs: 100, freshnessMs: 2500, preArmed: false, phase: 'idle' });
-assert(notArmed.fresh && !notArmed.shouldStart, 'not pre-armed → fresh true but no start');
-const busy = evaluateWatchAutoStart({ startedAgeMs: 100, freshnessMs: 2500, preArmed: true, phase: 'capturing' });
-assert(busy.fresh && !busy.shouldStart, 'phase not idle → fresh true but no start');
 
 // ---------------------------------------------------------------------------
 // Summary

@@ -24,7 +24,6 @@
  * above the hook; the body uses require() exclusively.
  */
 import type { PoseFrame, JointName } from '../packages/pose/PoseTypes';
-import type { WatchImuPersist } from '../packages/domain/swing/swingRowBuilders';
 
 // ── Pin the clock BEFORE any graph module can capture Date.now ──────────────
 const FIXED_NOW = 1750000000000;
@@ -190,17 +189,6 @@ function makeFrames(n: number): PoseFrame[] {
   return frames;
 }
 
-const watchImuFixture = {
-  readings: [
-    { t: 0, ax: 0.01, ay: -0.98, az: 0.12, gx: 0.001, gy: 0.002, gz: 0.003 },
-    { t: 10, ax: 0.02, ay: -0.97, az: 0.11, gx: 0.002, gy: 0.003, gz: 0.004 },
-    { t: 20, ax: 0.03, ay: -0.96, az: 0.1, gx: 0.003, gy: 0.004, gz: 0.005 },
-  ],
-  summary: { sampleCount: 3, durationMs: 20, peakAccel: 0.98 },
-  alignment: null,
-  captureSeq: 7,
-} as unknown as WatchImuPersist;
-
 async function runFullCase(): Promise<string | null> {
   const frames = makeFrames(12);
   const analysis = analyzePoseSequence(
@@ -224,7 +212,6 @@ async function runFullCase(): Promise<string | null> {
     4000, // videoDurationMs
     480, // videoFrameCount
     11000, // extractionTotalMs
-    watchImuFixture,
     false, // isLeftHandedOverride (explicit — record-flow shape)
     'window_timer' as never,
     { decode_ms: 9000, inference_ms: 1800, metadata_probe_ms: 200 },
@@ -233,7 +220,7 @@ async function runFullCase(): Promise<string | null> {
 }
 
 async function runStubCase(): Promise<string | null> {
-  // Mirrors persistImuOnlyRecord: frames=[], undefined playerProfileId and no
+  // Stub row: frames=[], undefined playerProfileId and no
   // handedness override — exercises the getPrimaryProfile and
   // getActiveProfileHandedness fallback reads inside the row build.
   const emptyAnalysis = analyzePoseSequence(
@@ -254,7 +241,6 @@ async function runStubCase(): Promise<string | null> {
     null,
     null,
     null,
-    watchImuFixture,
     undefined, // isLeftHandedOverride → getActiveProfileHandedness fallback
   );
 }
@@ -303,7 +289,7 @@ async function main(): Promise<void> {
   // Case 1: full signed-in swing.
   const fullId = await persistedOrThrow(runFullCase, 'full');
   const fullLog = callLog.splice(0);
-  // Case 2: stub row (frames=[], imu-only).
+  // Case 2: stub row (frames=[]).
   const stubId = await persistedOrThrow(runStubCase, 'stub');
   const stubLog = callLog.splice(0);
 

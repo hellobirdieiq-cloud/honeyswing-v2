@@ -5,24 +5,19 @@
  *
  * No jest — project-standard hand-rolled runner (mirrors lib/swingStore.test.ts).
  * Every expected value is derived from the real implementation in
- * swingRowBuilders.ts (and its pure deps isGoodFrame / the watchImu
- * constants), not hardcoded guesses.
+ * swingRowBuilders.ts (and its pure dep isGoodFrame), not hardcoded guesses.
  */
 
 import type { PostgrestError } from '@supabase/supabase-js';
 import {
   classifyInsertError,
-  buildWatchImuDebug,
   calcPoseSuccessRate,
   extractPhaseSource,
   calcFpsEstimate,
   enrichFramesWithVelocity,
-  type WatchImuPersist,
 } from './swingRowBuilders';
 import { createEmptyJoints, type PoseFrame, type JointName } from '../../pose/PoseTypes';
 import type { DetectedPhase, SwingTrailPoint } from './phaseDetection';
-import type { WatchImuMeasured, WatchImuReading } from './watchImu';
-import { WORN_WRIST, WATCH_IMU_CLOCK_NOTE } from './watchImu';
 
 // ---------------------------------------------------------------------------
 // Test harness
@@ -185,26 +180,6 @@ assertEq(enriched[1].joints.rightWrist?.vx, undefined, 'curr confidence 0 → cl
 assertEq(enriched[1].joints.leftElbow?.vx, undefined, 'missing prev joint → cloned without velocity');
 // Immutability: original input must be untouched.
 assertEq(f1.joints.leftWrist?.vx, undefined, 'input frame not mutated');
-
-// ---------------------------------------------------------------------------
-// buildWatchImuDebug
-// ---------------------------------------------------------------------------
-
-group('buildWatchImuDebug');
-assertEq(buildWatchImuDebug(null), null, 'null → null');
-assertEq(buildWatchImuDebug(undefined), null, 'undefined → null');
-const summary: WatchImuMeasured = { sampleCount: 100, derivedHz: 200, maxAccelMagnitudeG: 5 };
-const reading: WatchImuReading = { t: 0, ax: 0, ay: 0, az: 0, gx: 0, gy: 0, gz: 0 };
-const emptyReadings: WatchImuPersist = { readings: [], summary };
-assertEq(buildWatchImuDebug(emptyReadings), null, 'empty readings → null');
-const persisted: WatchImuPersist = { readings: [reading], summary, alignment: null };
-const debug = buildWatchImuDebug(persisted) as unknown as Record<string, unknown>;
-assertEq(debug.sampleCount, 100, 'summary spread: sampleCount');
-assertEq(debug.derivedHz, 200, 'summary spread: derivedHz');
-assertEq(debug.maxAccelMagnitudeG, 5, 'summary spread: maxAccelMagnitudeG');
-assertEq(debug.wornWrist, WORN_WRIST, 'wornWrist = WORN_WRIST');
-assertEq(debug.clockNote, WATCH_IMU_CLOCK_NOTE, 'clockNote = WATCH_IMU_CLOCK_NOTE');
-assertEq(debug.alignment, null, 'alignment defaults to null');
 
 // ---------------------------------------------------------------------------
 // Summary

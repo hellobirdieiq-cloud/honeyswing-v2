@@ -6,9 +6,6 @@ import type { Database, Json } from './database.types';
 import type { PoseFrame } from '../packages/pose/PoseTypes';
 import type { AnalysisResult } from '../packages/domain/swing/analysisPipeline';
 import type { GravityReading } from '../packages/domain/swing/tiltCorrection';
-import { analyzePoseSequence } from '../packages/domain/swing/analysisPipeline';
-import { CAPTURE_FPS } from './cameraFormat';
-import { IMU_BATCH_SEQ_LOOKBACK_MS } from './watchImuConstants';
 import type { CaptureClassification } from '@/packages/domain/swing/captureValidity';
 import { getCoachCode } from './coachCode';
 import { getActiveProfileHandedness } from './handedness';
@@ -23,16 +20,12 @@ import { getGripClassification } from './gripStore';
 import { emit as emitEvent } from './eventBus';
 import {
   classifyInsertError,
-  buildWatchImuDebug,
   calcPoseSuccessRate,
   extractPhaseSource,
   calcFpsEstimate,
   enrichFramesWithVelocity,
-  type WatchImuPersist,
 } from '@/packages/domain/swing/swingRowBuilders';
 import type { StopOrigin } from '@/packages/domain/swing/captureFlow';
-
-export type { WatchImuPersist };
 
 /** Optional camera guidance snapshot from Task 13 */
 export interface CameraGuidanceSnapshot {
@@ -54,7 +47,6 @@ export interface SwingRowBuildInputs {
   videoDurationMs?: number | null;
   videoFrameCount?: number | null;
   extractionTotalMs?: number | null;
-  watchImu?: WatchImuPersist | null;
   isLeftHandedOverride?: boolean;
   stopOrigin?: StopOrigin | null;
   extractionBreakdown?: {
@@ -100,7 +92,6 @@ export async function buildSwingRow(
     videoDurationMs,
     videoFrameCount,
     extractionTotalMs,
-    watchImu,
     isLeftHandedOverride,
     stopOrigin,
     extractionBreakdown,
@@ -135,21 +126,11 @@ export async function buildSwingRow(
     gravityVector = { x: sum.x / n, y: sum.y / n, z: sum.z / n };
   }
 
-  // Watch IMU: persist the raw stream FULL (mirrors motion_frames — no decimation; the
-  // stream is bounded by the watch ring buffer, ~2× longer in watch-primary) + a summary +
-  // alignment block. Null when no watch / toggle off, exactly like gravity_vector above.
-  const hasWatchImu = !!watchImu && watchImu.readings.length > 0;
-  const watchImuColumn: Json | null = hasWatchImu
-    ? (watchImu!.readings as unknown as Json)
-    : null;
-  const watchImuDebug: Json | null = buildWatchImuDebug(watchImu);
-
   const row: Database['public']['Tables']['swings']['Insert'] = {
     ...(authUserId ? { user_id: authUserId } : {}),
     player_profile_id: resolvedPlayerProfileId ?? null,
     motion_frames: enrichedFrames,
     gravity_vector: gravityVector,
-    watch_imu: watchImuColumn,
     frame_count: frames.length,
     duration_ms: Math.round(durationMs),
     fps_actual: durationMs > 0 ? frames.length / (durationMs / 1000.0) : null,
@@ -199,10 +180,6 @@ export async function buildSwingRow(
       // exactly the truncation signature this field exists to diagnose. Discarded
       // sub-minimum fragments produce no row at all (dev log only).
       stop_origin: stopOrigin ?? null,
-      watch_imu: watchImuDebug,
-      // seq→swing mapping for IMU batch late-join; imu_only marks an orphan IMU record.
-      capture_seq: watchImu?.captureSeq ?? null,
-      imu_only: frames.length === 0 && hasWatchImu,
     }) as unknown as Json,
   };
 
@@ -222,7 +199,6 @@ export async function persistSwing(
   videoDurationMs?: number | null,
   videoFrameCount?: number | null,
   extractionTotalMs?: number | null,
-  watchImu?: WatchImuPersist | null,
   isLeftHandedOverride?: boolean,
   stopOrigin?: StopOrigin | null,
   extractionBreakdown?: {
@@ -262,7 +238,6 @@ export async function persistSwing(
     videoDurationMs,
     videoFrameCount,
     extractionTotalMs,
-    watchImu,
     isLeftHandedOverride,
     stopOrigin,
     extractionBreakdown,
@@ -389,120 +364,4 @@ export async function persistSwing(
   }
 
   return swingId;
-}
-
-// ─── Watch IMU late-join (batch drains after the swing is persisted) ─────────────
-
-/**
- * Find a recently-persisted swing whose swing_debug.capture_seq matches `seq`, within the
- * lookback window. The persisted-source-of-truth fallback behind the in-memory seq→swingId
- * map. Filters capture_seq in JS (JSONB equality via the client is awkward); scans the most
- * recent rows only, bounded by created_at.
- */
-export async function findSwingIdByCaptureSeq(
-  seq: number,
-  lookbackMs: number = IMU_BATCH_SEQ_LOOKBACK_MS,
-): Promise<string | null> {
-  const userId = await getUserId();
-  if (!userId) return null;
-  const sinceIso = new Date(Date.now() - lookbackMs).toISOString();
-  const { data, error } = await supabase
-    .from('swings')
-    .select('id, swing_debug, created_at')
-    .eq('user_id', userId)
-    .gte('created_at', sinceIso)
-    .order('created_at', { ascending: false })
-    .limit(50);
-  if (error || !data) {
-    if (error) console.warn('[persistSwing] findSwingIdByCaptureSeq query failed', error.message);
-    return null;
-  }
-  for (const r of data) {
-    const debug = r.swing_debug as { capture_seq?: number | null } | null;
-    if (debug && typeof debug.capture_seq === 'number' && debug.capture_seq === seq) {
-      return r.id;
-    }
-  }
-  return null;
-}
-
-/**
- * Attach a late IMU batch to an already-persisted swing: overwrite the watch_imu column +
- * swing_debug.watch_imu (alignment) + capture_seq. Idempotent — a re-attach writes identical
- * data. Merges into the existing swing_debug rather than replacing it.
- */
-export async function attachWatchImuToSwing(
-  swingId: string,
-  watchImu: WatchImuPersist,
-): Promise<void> {
-  if (watchImu.readings.length === 0) return;
-  const { data, error } = await supabase
-    .from('swings')
-    .select('swing_debug')
-    .eq('id', swingId)
-    .single();
-  if (error || !data) {
-    console.warn('[persistSwing] attachWatchImuToSwing: swing fetch failed', error?.message);
-    return;
-  }
-  const existing = (data.swing_debug as Record<string, unknown> | null) ?? {};
-  const mergedDebug = {
-    ...existing,
-    watch_imu: buildWatchImuDebug(watchImu),
-    capture_seq: watchImu.captureSeq ?? (existing.capture_seq ?? null),
-  } as unknown as Json;
-  const { error: updateError } = await supabase
-    .from('swings')
-    .update({
-      watch_imu: watchImu.readings as unknown as Json,
-      swing_debug: mergedDebug,
-    })
-    .eq('id', swingId);
-  if (updateError) {
-    console.warn('[persistSwing] attachWatchImuToSwing: update failed', updateError.message);
-    return;
-  }
-  console.log('[persistSwing] late-join attached watch IMU', {
-    swingId,
-    n: watchImu.readings.length,
-    seq: watchImu.captureSeq ?? null,
-  });
-}
-
-/**
- * Persist an orphan IMU batch (no paired video/pose) as an IMU-only record — never discarded.
- * Reuses the empty-frames stub path (analyzePoseSequence([]) → empty analysis), carrying the
- * watch_imu stream + alignment. swing_debug.imu_only is set by persistSwing when frames=[].
- */
-export async function persistImuOnlyRecord(
-  watchImu: WatchImuPersist,
-): Promise<string | null> {
-  if (watchImu.readings.length === 0) return null;
-  const emptyAnalysis = analyzePoseSequence(
-    { frames: [], source: 'rtmw-l-2d-v1', metadata: { fps: CAPTURE_FPS, durationMs: 0 } },
-    false,
-    [],
-  );
-  const stubClassification: CaptureClassification = {
-    validity: 'invalid',
-    frameCount: 0,
-    goodFrameCount: 0,
-    poseSuccessRate: 0,
-    reason: 'imu-only',
-  };
-  return persistSwing(
-    [],
-    emptyAnalysis,
-    stubClassification,
-    undefined, // cameraGuidance
-    null, // nativeGrip
-    null, // requestedFps
-    undefined, // gravityReadings
-    undefined, // playerProfileId
-    null, // captureFps
-    null, // videoDurationMs
-    null, // videoFrameCount
-    null, // extractionTotalMs
-    watchImu,
-  );
 }

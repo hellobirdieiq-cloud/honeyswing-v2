@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { NativeModules } from 'react-native';
 import { Camera } from 'react-native-vision-camera';
 import type { Router, Href } from 'expo-router';
@@ -13,8 +13,6 @@ import { persistFailedSwing } from './persistFailedSwing';
 import { abandonPending } from './outbox';
 import { getActiveProfileHandedness } from './handedness';
 import { resolveAttribution, type ActiveProfileSnapshot } from './swingAttribution';
-import { useWatchImuCapture } from './useWatchImuCapture';
-import { STARTED_FRESHNESS_MS } from './watchImuConstants';
 import type { CameraGuidanceColor } from './cameraGuidance';
 import type { GravityReading } from '../packages/domain/swing/tiltCorrection';
 import {
@@ -24,7 +22,6 @@ import {
 } from './captureProcessing';
 import {
   computeNavigationBlockReason,
-  evaluateWatchAutoStart,
   type CapturePhase,
   type StopOrigin,
 } from '@/packages/domain/swing/captureFlow';
@@ -88,15 +85,6 @@ export function useSwingCapture({
 }: UseSwingCaptureOptions) {
   const [capturePhase, setCapturePhase] = useState<CapturePhase>('idle');
   const [countdown, setCountdown] = useState<number | null>(null);
-  // Pre-armed "ready" state: the only state in which a fresh watch `started` may auto-start
-  // video. Entering it runs the clock-sync handshake (watch reachable-only).
-  const [preArmed, setPreArmed] = useState(false);
-  const preArmedRef = useRef(false);
-
-  // Apple Watch IMU capture, composed beside tilt capture (tilt is prop-injected;
-  // watch is internal so record.tsx needs no change). No-ops entirely when the
-  // "Apple Watch capture (beta)" toggle is OFF.
-  const watch = useWatchImuCapture();
 
   const capturePhaseRef = useRef<CapturePhase>('idle');
   const captureTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -110,8 +98,7 @@ export function useSwingCapture({
   const isLeftHandedRef = useRef<boolean>(false);
   // Active-profile snapshot taken at beginRecording (button-press), threaded
   // through analysis + persist so a mid-extraction kid-switch can't re-attribute
-  // the swing. getActiveProfileRef is kept fresh each render so the watch-started
-  // effect (mounted once) never reads a stale closure.
+  // the swing. getActiveProfileRef is kept fresh each render.
   const getActiveProfileRef = useRef(getActiveProfile);
   getActiveProfileRef.current = getActiveProfile;
   const activeProfileSnapshotRef = useRef<ActiveProfileSnapshot | null>(null);
@@ -130,9 +117,8 @@ export function useSwingCapture({
   // fragment — processRecordedVideo discards it (no analysis, no persist) and
   // returns the phase to idle.
   const discardRequestedRef = useRef(false);
-  // Watch-IMU alignment inputs threaded from beginRecording → persist.
+  // Record-intent timestamp threaded from beginRecording → persist (KPI).
   const recordIntentAtRef = useRef<number | null>(null);
-  const captureOriginRef = useRef<'watch' | 'phone'>('phone');
   // Durable-outbox video entry id for THIS capture. Minted at recording-finish
   // (decoupled from swingId + network); reconciled via attachSwingId on persist
   // success, or abandoned on any terminal capture failure. iOS only.
@@ -264,11 +250,6 @@ export function useSwingCapture({
       return;
     }
 
-    // This (current) capture failed before persist → registerSwingId never runs,
-    // so clear the watch in-flight seq here or its late-join IMU batch would be
-    // dropped by handleWatchBatch's in-flight skip (G5).
-    watch.clearInFlight();
-
     clearTimers();
     updateCapturePhase('processing');
 
@@ -340,7 +321,6 @@ export function useSwingCapture({
 
     clearTimers();
     stopTiltCapture();
-    watch.stopCapture();
     gravityReadingsRef.current = getTiltReadings();
     // Record flow captured handedness from the button-press snapshot
     // (isLeftHandedRef, set in beginRecording). Legacy callers without a profile
@@ -369,12 +349,8 @@ export function useSwingCapture({
     }, 1500);
   }
 
-  function beginRecording(opts?: { origin?: 'watch' | 'phone' }) {
-    // Every entry path starts with a clean timer slate. The phone entries
-    // (startInstantCapture/startCountdownCapture) already clear before calling;
-    // this covers the watch auto-start path, which previously could inherit a
-    // still-armed capture-window timer from a prior non-finalized recording and
-    // fire finalizeCapture mid-capture.
+  function beginRecording() {
+    // Every entry path starts with a clean timer slate.
     clearTimers();
 
     // Sample the active profile at button-press and hard-block if none is set —
@@ -411,8 +387,6 @@ export function useSwingCapture({
     // newer capture has minted a higher one.
     const generation = ++captureGenerationRef.current;
 
-    const origin = opts?.origin ?? 'phone';
-    captureOriginRef.current = origin;
     NativeModules.HoneyGripBridge?.resetPoseState?.();
     clearCurrentSwingMotion();
     clearCurrentSwingAnalysis();
@@ -431,19 +405,11 @@ export function useSwingCapture({
     };
 
     startTiltCapture();
-    // Watch-primary: a watch-initiated capture is ALREADY recording — do not re-arm it.
-    // The phone warm/legacy path opportunistically arms a reachable watch (IMU absent if not).
-    // Putt mode never arms the watch — watch IMU is a full-swing feature (Phase C scope).
-    if (origin === 'phone' && swingModeSnapshotRef.current !== 'putt') {
-      watch.startCapture().catch(() => {});
-    }
     const recordIntentAt = Date.now();
     recordIntentAtRef.current = recordIntentAt;
     console.log('[KPI] record-intent', recordIntentAt);
-    // Stamp the monotonic video-start anchor (same clock domain as the sync offset).
-    void watch.stampVideoAnchor();
     // Built at button-press: refs as refs (pipeline reads .current at use time);
-    // watch/targetFps by value — the same closure capture the inline callback had.
+    // targetFps by value — the same closure capture the inline callback had.
     const processingCtx: CaptureProcessingContext = {
       videoUriRef,
       videoOutboxEntryIdRef,
@@ -454,11 +420,9 @@ export function useSwingCapture({
       guidanceSnapshotRef,
       activeProfileSnapshotRef,
       recordIntentAtRef,
-      captureOriginRef,
       recordingStopFallbackTimerRef,
       stopOriginRef,
       discardRequestedRef,
-      watch,
       targetFps,
       mode: swingModeSnapshotRef.current,
       updateCapturePhase,
@@ -516,58 +480,9 @@ export function useSwingCapture({
     beginRecording();
   }
 
-  // Enter the pre-armed "ready" state: the watch-primary path. Runs the clock-sync handshake
-  // (watch reachable-only) so a subsequent watch-initiated `started` can auto-start video.
-  function enterReady() {
-    preArmedRef.current = true;
-    setPreArmed(true);
-    void watch.prearm();
-  }
-
-  function exitReady() {
-    preArmedRef.current = false;
-    setPreArmed(false);
-  }
-
-  // Auto-start video when the watch initiates a capture AND the screen is pre-armed + the
-  // signal is fresh. A stale / not-pre-armed start only adopts the seq (for alignment /
-  // late-join) — it never starts a recording.
-  useEffect(() => {
-    const unsub = watch.registerStartedHandler((started) => {
-      const { fresh, shouldStart } = evaluateWatchAutoStart({
-        startedAgeMs: started.startedAgeMs,
-        freshnessMs: STARTED_FRESHNESS_MS,
-        preArmed: preArmedRef.current,
-        phase: capturePhaseRef.current,
-      });
-      if (shouldStart) {
-        console.log('[useSwingCapture] watch started → auto-start video', {
-          seq: started.seq,
-          ageMs: Math.round(started.startedAgeMs),
-        });
-        preArmedRef.current = false;
-        setPreArmed(false);
-        beginRecording({ origin: 'watch' });
-        return true; // accepted → the hook adopts this seq as in-flight
-      }
-      console.log('[useSwingCapture] watch started (no auto-start)', {
-        preArmed: preArmedRef.current,
-        fresh,
-        phase: capturePhaseRef.current,
-        seq: started.seq,
-      });
-      return false; // refused → hook leaves inFlightSeq unset so the batch drains
-    });
-    return unsub;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
   return {
     capturePhase,
     countdown,
-    preArmed,
-    enterReady,
-    exitReady,
     startCountdownCapture,
     startInstantCapture,
     finalizeCapture,
