@@ -40,8 +40,6 @@ const SOURCE_FILES = [
   "HoneyPuttingBarFitter.swift",
   "HoneyAppleVisionBodyConfirmPlugin.m",
   "HoneyAppleVisionBodyConfirmPlugin.swift",
-  "HoneyWatchImuModule.m",
-  "HoneyWatchImuModule.swift",
 ];
 
 const RESOURCE_FILES = ["hand_landmarker.task", "selfie_segmenter.tflite"];
@@ -51,7 +49,7 @@ const RESOURCE_DIRS = ["rtmw_l_256x192.mlpackage"];
 // Explicit link required — Swift auto-linking for Vision proved unreliable
 // in this build config; was repeatedly lost on prebuild --clean before this
 // plugin existed. ARKit is needed by HoneyLiDARDemoViewController.
-const FRAMEWORKS = ["Vision.framework", "ARKit.framework", "CoreML.framework", "WatchConnectivity.framework"];
+const FRAMEWORKS = ["Vision.framework", "ARKit.framework", "CoreML.framework"];
 
 const withHoneyNative = (config) => {
   return withXcodeProject(config, (config) => {
