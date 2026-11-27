@@ -102,6 +102,12 @@ Deno.serve(async (req) => {
       .eq("id", userId);
     if (pErr) throw new Error(`profiles_delete_failed: ${pErr.message}`);
 
+    const { error: evErr, count: eventsCount } = await supabase
+      .from("events")
+      .delete({ count: "exact" })
+      .eq("user_id", userId);
+    if (evErr) throw new Error(`events_delete_failed: ${evErr.message}`);
+
     // Delete Clerk user via Backend API
     const clerkResp = await fetch(`https://api.clerk.com/v1/users/${userId}`, {
       method: "DELETE",
@@ -116,7 +122,7 @@ Deno.serve(async (req) => {
     }
     console.log(`[delete-account] clerk user deleted: ${userId}`);
 
-    console.log(`[delete-account] counts sv=${swingVideosDeleted} gp=${gripPhotosDeleted} ga=${gripAnalysesCount} s=${swingsCount} p=${profilesCount}`);
+    console.log(`[delete-account] counts sv=${swingVideosDeleted} gp=${gripPhotosDeleted} ga=${gripAnalysesCount} s=${swingsCount} p=${profilesCount} ev=${eventsCount}`);
 
     return jsonResponse(
       {
@@ -127,6 +133,7 @@ Deno.serve(async (req) => {
           grip_analyses: gripAnalysesCount ?? 0,
           swings: swingsCount ?? 0,
           profiles: profilesCount ?? 0,
+          events: eventsCount ?? 0,
         },
       },
       200,
