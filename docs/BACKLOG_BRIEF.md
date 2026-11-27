@@ -25,7 +25,7 @@ DB claims below were verified live 2026-07-16 via Supabase MCP (advisors + catal
 | T2-10 | DTL swing-start structurally can't fire ≤48fps | ✅ | 318e0d3 |
 | T2-11 | Positive praise card unreachable (0–1 vs 75 threshold) | ✅ | 974e90e |
 | T2-12 | Stale failure `.then` hijacks later capture's navigation | ✅ | 4012fa9 |
-| T2-13 | Watch IMU late-join batches swallowed after refused/failed start | ✅ | fa39b14 (device-owed, T8-69) |
+| T2-13 | Watch IMU late-join batches swallowed after refused/failed start | ✅ | fa39b14 (watch code removed with T7-62 in 5351062; G5 device check moot) |
 | T2-14 | Paywall infinite spinner offline | ✅ | 1c78a09 |
 | T2-15 | Grip flow: worklet rebuild / unbounded nav stack / Use This disabled | ✅ | 214601d |
 | T2-16 | History profile tabs stale (mount-only fetch) | ✅ | b4806f7 |
@@ -41,10 +41,10 @@ DB claims below were verified live 2026-07-16 via Supabase MCP (advisors + catal
 | T2-90 | Withheld score renders literal "0" instead of em-dash | ✅ | 519d3f7 |
 | T2-91 | Record-screen setup has no error path (bricked on throw) | ✅ | 519d3f7 |
 | T2-94 | Session-insights engine half-dead (keys/trend/tempo/reset) | 🔶 | card below |
-| T2-95 | OTA runtimeVersion pinned "1.0.0" + unconditional reload | 🟡 | card below |
+| T2-95 | OTA runtimeVersion pinned "1.0.0" + unconditional reload | 🔶 | runtime pin fixed in 3fd1d03 (fingerprint policy); reload-on-launch undecided; EAS-build proof owed |
 | T3-23 | Covering index on `swings.user_id` | ✅ | 1de3912; index verified [DB] |
 | T3-24 | RLS initplan: wrap `auth.uid()` → `(select auth.uid())` across policies | ⬜ | card below |
-| T3-25 | `merge_swing_debug` SET search_path = '' | ✅ | remote mig 20260708160117; mirror 1de3912; proconfig verified [DB] |
+| T3-25 | `merge_swing_debug` SET search_path = '' | ✅ | remote mig 20260708160117; mirror 1de3912; proconfig verified [DB]; repo body aligned with production in e52f72e |
 | T3-26 | Consolidate permissive policies + review anon UPDATE on profiles | 🟡 | card below |
 | T3-27 | `get_coach_by_code` SECURITY DEFINER anon-callable | 🟡 | card below |
 | T3-28 | Verify-then-drop 3 unused indexes | ✅ | 1de3912; idx_scan=0 lifetime verified [DB] |
@@ -86,7 +86,7 @@ DB claims below were verified live 2026-07-16 via Supabase MCP (advisors + catal
 | T7-59 | Grip tab is a dev-tools hub reachable in shipped builds | 🟡 | card below |
 | T7-60 | Inert camera-guidance chain: kill or revive | 🟡 | card below |
 | T7-61 | result.tsx vanished features: ship or delete | 🟡 | card below |
-| T7-62 | Watch-IMU keep/delete | 🟡 | card below |
+| T7-62 | Watch-IMU keep/delete | ✅ | DELETED: 5351062, 215e3b2, 0808b15, f8e6741 (device proof owed) |
 | T7-63 | Dead clinic builders in swingRowBuilders | ✅ | 01194c2 |
 | T7-64 | Orphan VisualCoachCard + GripHistoryRow components | ✅ | 01194c2 |
 | T7-65 | Anon key hardcoded in script → .env | ✅ | 5d89769 (leak ACCEPTED as risk 2026-07-08 → spawned T7-100) |
@@ -169,7 +169,8 @@ EFFORT: M (constructing the degenerate case is most of it).
 DEPENDS ON: nothing.
 RISK IF IGNORED: sub-second junk reaching analysis as "valid" — never observed in the field; latent.
 
-**T2-95 — OTA runtimeVersion "1.0.0" + reload-on-launch** 🟡
+**T2-95 — OTA runtimeVersion "1.0.0" + reload-on-launch** 🔶
+PARTIAL 2026-11-27: runtime pin fixed in 3fd1d03 (fingerprint policy); reload-on-launch undecided; EAS-build proof owed. `app/_layout.tsx` is unchanged. Card text below is the pre-fix record.
 WHAT: `app.json:75` pins `runtimeVersion: "1.0.0"` while native modules churn; `_layout.tsx` auto-applies updates on launch. Any published JS bundle reaches EVERY binary ever shipped under that string — a bundle referencing new native methods crash-loops old builds.
 WHY QUEUED: Decision — `{"policy": "fingerprint"}` vs `{"policy": "appVersion"}` + whether to defer `reloadAsync` to next cold start.
 WHERE: `app.json:75`, `app/_layout.tsx:88-100`.
@@ -249,7 +250,8 @@ EFFORT: M either way.
 DEPENDS ON: overlaps T7-59 (gripCloud) and the positive-reinforcement surface (T2-11 made the praise card reachable — decide together).
 RISK IF IGNORED: effects burn cycles and confuse every future reader; the 3 standing lint warnings live here.
 
-**T7-62 — watch-IMU keep/delete** 🟡
+**T7-62 — watch-IMU keep/delete** ✅
+DONE 2026-11-27: deleted in 5351062, 215e3b2, 0808b15, f8e6741. G5 is moot. npm audit went 59 → 56 and no highs cleared, so the "3 highs" claim below did not hold. `app/clinic/imu-debug.tsx` kept. Card text below is the pre-removal record.
 WHAT: The Apple Watch IMU capture path is parked: `targets/watch` disabled, but `@bacons/apple-targets` is still an active plugin, `withHoneyNative.js` still force-links WatchConnectivity + bundles HoneyWatchImuModule, and `useWatchImuCapture`/imu-debug remain.
 WHY QUEUED: Product decision — finish the watch feature (a project) or delete (~45m). DELETE also moots the G5 device check AND clears the 3 remaining npm-audit highs (`@bacons/xcode` chain).
 WHERE: `targets/watch/`, `plugins/withHoneyNative.js`, `lib/useWatchImuCapture.ts`, `app/clinic/imu-debug.tsx`, `app.json` plugins.
@@ -348,7 +350,7 @@ DEPENDS ON: T8-66.
 RISK IF IGNORED: none — dormant capability.
 
 **T8-69 — THE device+build session** ⬜
-WHAT: One physical device + one EAS build clears the accumulated verification ledger. 3 HIGH: (1) N1-native build proof [12eca28] — builds without the pose plugins, grip works, 9MB .task gone; (2) G5 watch handoff [fa39b14] — real watch+phone; (3) Clerk auth smoke [ca6f028] — pod install, `grep -E 'GoogleSignIn|AppAuth|GTM|Recaptcha' ios/Podfile.lock` EMPTY, sign-in/verify/sign-out. Plus: SimCC distribution review [b243a60], Batch 1/3 concurrency+UI checks, 5c riders (offline no-swing, insight truthfulness, skeleton bad-frame-0, drain-on-foreground), 120fps validation, U13/T8-87 tuning.
+WHAT: One physical device + one EAS build clears the accumulated verification ledger. 3 HIGH: (1) N1-native build proof [12eca28] — builds without the pose plugins, grip works, 9MB .task gone; (2) G5 watch handoff [fa39b14] — MOOT, watch removed by T7-62 (5351062); (3) Clerk auth smoke [ca6f028] — pod install, `grep -E 'GoogleSignIn|AppAuth|GTM|Recaptcha' ios/Podfile.lock` EMPTY, sign-in/verify/sign-out. Plus: SimCC distribution review [b243a60], Batch 1/3 concurrency+UI checks, 5c riders (offline no-swing, insight truthfulness, skeleton bad-frame-0, drain-on-foreground), 120fps validation, U13/T8-87 tuning.
 WHY QUEUED: Requires the user, a device, and a build — cannot be done from this desk.
 WHERE: physical device, EAS.
 EFFORT: L (one session, ~2h).
@@ -580,11 +582,11 @@ persisted-row + video_storage_path for history; 'downloading' state). EFFORT: M.
 
 ## 3. Suggested order — ⚠️ OPINION, not status
 
-1. **T2-95 (OTA runtime pin)** — the risk went live this week: three TestFlight builds shipped under runtime "1.0.0"; one OTA publish after the next native change can crash-loop all of them. 20 minutes once you pick `fingerprint`.
+1. **T2-95 (OTA runtime pin)** — 🔶 PARTIAL (2026-11-27): runtime pin fixed in 3fd1d03 (fingerprint policy); reload-on-launch undecided; EAS-build proof owed. Original text: the risk went live this week: three TestFlight builds shipped under runtime "1.0.0"; one OTA publish after the next native change can crash-loop all of them. 20 minutes once you pick `fingerprint`.
 2. **T8-69 (device+build session)** — everything since Batch 1 is trace-verified only; three HIGH items and ~15 riders clear in one ~2h sitting, and it may already be partially proven by the 1.10.x builds (verify their base commit first).
 3. **T7-57 (crash reporting)** — you now have real TestFlight users and zero visibility into field crashes; even the minimal ErrorUtils+events route beats blindness.
 4. **T3-26 → T3-24 (finish Batch 6)** — one decision (policy consolidation + the anon-UPDATE review) unlocks the last mechanical migration; closes the whole DB-hygiene tier and the last security review.
-5. **T7-62 (watch-IMU keep/delete)** — one decision retires ~1,200 parked lines, the G5 device check, AND the 3 remaining npm-audit highs; the highest leverage-per-decision item on the board.
+5. **T7-62 (watch-IMU keep/delete)** — ✅ DONE, deleted in 5351062/215e3b2/0808b15/f8e6741 (2026-11-27); no audit highs cleared. Original text: one decision retires ~1,200 parked lines, the G5 device check, AND the 3 remaining npm-audit highs; the highest leverage-per-decision item on the board.
 
 ---
 

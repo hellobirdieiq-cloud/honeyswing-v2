@@ -176,3 +176,123 @@ Unreachable or unused in a shipped build (`app/_layout.tsx:63-72,82-86` override
 8. Whether the build-96 Coach Mode screens crash today: a coach account on a phone running build 96.
 9. Whether a channel existed in May 2026, whether any of the 12 May updates reached a device, and whether more than 12 updates exist: EAS dashboard update history.
 10. Whether an un-channeled build can be served an update, and extractor OTA compatibility (24 changed Swift lines): Expo EAS Update docs plus a test OTA to a dev build.
+
+## Update 2026-11-27
+
+Appended section; nothing above was rewritten. "This session" means the Claude Code session of 2026-11-27. Operator-sourced facts were not re-checked from Claude Code (no eas or supabase command was run).
+
+### A. Commits since `dc73861`
+
+- `3045c34` docs: point native sources to native-assets/ios, fix tempo band claim (`git log dc73861..HEAD`).
+- `7e96a70` fix(delete-account): delete the user's events rows on account deletion (`git log dc73861..HEAD`).
+- `3fd1d03` build(ota): switch runtimeVersion to fingerprint policy, hash native-assets/ios (T2-95) (`git log dc73861..HEAD`).
+- `5351062` refactor(watch): remove Apple Watch capture from the JS capture and save path (T7-62, 1 of 4) (`git log dc73861..HEAD`).
+- `215e3b2` refactor(watch): remove native watch module and WatchConnectivity link (T7-62, 2 of 4) (`git log dc73861..HEAD`).
+- `0808b15` build(watch): remove watch target and @bacons/apple-targets (T7-62, 3a of 4) (`git log dc73861..HEAD`).
+- `f8e6741` build(ios): regenerate Podfile.lock without ExtensionStorage (T7-62, 3b of 4) (`git log dc73861..HEAD`).
+- Main is `f8e6741`, 9 commits ahead of origin and not pushed (`git rev-list --count origin/main..HEAD` → 9). The 9 are the 7 above plus `dc73861` and `e52f72e` (`git log origin/main..HEAD`).
+- Gates at `f8e6741`: `npm test` → 68 files, 67 passed, 1 failed (`packages/domain/swing/phaseDetectionDTL.test.ts`, still parked); `npx tsc --project tsconfig.json` → exit 0; `npx expo lint` → 0 errors, 8 warnings (all three run this session).
+
+### B. Privacy label
+
+- The App Store privacy label now declares 11 data types, up from 8 (operator, 2026-11-27).
+- Added: Product Interaction (Analytics + App Functionality), Other Diagnostic Data (App Functionality), Other Data Types (App Functionality); all linked to identity, none used for tracking (operator, 2026-11-27).
+- UNVERIFIED: that the page's top summary shows no "Data Not Linked to You" section after the last edit. Settled by the App Privacy page in App Store Connect.
+
+### C. Account deletion
+
+- `7e96a70` makes the `delete-account` edge function delete the user's `events` rows (`supabase/functions/delete-account/index.ts:105-109` at `f8e6741`).
+- Deployed to production by the operator on 2026-11-27; evidence is the `supabase functions deploy` output and an unauthenticated POST returning `{"success":false,"error":"missing_auth"}` (operator, 2026-11-27).
+- Before the deploy, the live function was identical to the repo at `3045c34` (operator, 2026-11-27).
+- Production check by operator query: `service_role` has `bypass_rls` true and can delete, `events` has no forced RLS, 0 triggers, 0 rules; the table held 464 rows from 1 user (operator, 2026-11-27).
+- UNVERIFIED: that a real account deletion removes the rows. Settled by test batch item 1 below.
+
+### D. OTA
+
+- `runtimeVersion` is `{ "policy": "fingerprint" }` (`app.json:73`, `3fd1d03`). `fingerprint.config.js` adds `native-assets/ios` as a hashed directory and skips `ExpoConfigVersions` (`3fd1d03`).
+- Runtime values recorded this session with `npx expo-updates runtimeversion:resolve --platform ios`, in order:
+  - `b5a675eddb40bd535682b5b43e632cf916f3bbe5` belongs to `3fd1d03` (operator, 2026-11-27) and was unchanged at `5351062` (resolved this session after `5351062`).
+  - `a0ca26b1f481b1631ddb3aee768d721176bac886` at `215e3b2`.
+  - `30b3bd7cf4232a5e2dde0dfdd171751c5bb83387` at `0808b15`, unchanged at `f8e6741` (`ios/Podfile.lock` is not hashed).
+- Current value, re-resolved with the same command on 2026-11-27 with these doc edits in the working tree: `30b3bd7cf4232a5e2dde0dfdd171751c5bb83387`, workflow managed.
+- No channel exists (operator, 2026-11-27; `eas.json` has no channel key, `grep -c channel eas.json` → 0 this session). Rule unchanged: no channel and no `eas update` until a new binary ships.
+- `app/_layout.tsx:94-97` still checks, fetches, and reloads on every launch; it was not changed by any commit in section A (`git log dc73861..HEAD -- app/_layout.tsx` → empty).
+- UNVERIFIED: that EAS records the same runtime for a build as the local resolve. Settled by test batch item 2.
+
+### E. Apple Watch removed
+
+- Removed in four commits: JS capture and save path (`5351062`), native module and WatchConnectivity link (`215e3b2`), `targets/watch` and `@bacons/apple-targets` (`0808b15`), `ExtensionStorage` pod out of `ios/Podfile.lock` (`f8e6741`).
+- `npx expo prebuild --clean --platform ios` succeeded in 45 s on 2026-11-27 (run this session, exit 0). After it, `HoneyWatchImu|WatchConnectivity` had 0 matches in the generated `project.pbxproj` (grep, this session).
+- `npm audit` went from 59 findings (2 critical, 17 high, 40 moderate; `npm audit --json`, this session, before removal) to 56 (2 critical, 17 high, 37 moderate; `npm uninstall` output, this session). No highs cleared.
+- Kept on purpose (operator, 2026-11-27): the `watch_imu` column and old rows, the git branches `feat/watch-automode`, `feat/watch-imu`, `origin/feat/watch-automode` (`git branch -a`, this session), and `'watch_imu_present'` in the conversion discard list (`lib/convertSwingTypeBuilders.ts:80`).
+- UNVERIFIED: that the app compiles and runs without the watch code. No build has been made since `3fd1d03`. Settled by test batch item 3.
+
+### F. Decisions still open (the operator has NOT decided any of these)
+
+- Goal for the next release (operator, 2026-11-27).
+- Label mode access (operator, 2026-11-27).
+- Putting in 1.10.5 (operator, 2026-11-27).
+- Whether and when to create a channel (operator, 2026-11-27).
+- The launch-time update reload in `app/_layout.tsx:94-97` (operator, 2026-11-27).
+- What to do with the 12 old updates on `clean-release` (operator, 2026-11-27).
+
+### G. Test batch (nothing here has been tested on a device)
+
+1. Account deletion proof on a second iPhone with the App Store build: count `events` rows for a throwaway account, delete the account, expect 0 (operator, 2026-11-27).
+2. After the first new EAS build: the runtime EAS records for it equals the locally resolved value at that commit (T2-95 plan step 7, `3fd1d03`). This build is also the first proof that the app builds after the 28 lockfile entries removed in `0808b15`.
+3. The 10 watch-removal phone checks from the T7-62 plan (this session):
+   1. Fresh install of the new build launches with no crash at startup.
+   2. Record a full swing with the countdown and one with instant capture; each reaches the result screen with a score and tempo and appears in History.
+   3. Record a putt; it reaches the putt result screen and appears in History.
+   4. On the record screen the Swing·Putt pill sits where it did before, with no "Ready (watch)" pill above it.
+   5. Settings shows no "Apple Watch capture (beta)" section; the handedness and restore sections are intact.
+   6. Signed out: record a swing, sign in, confirm the held row appears once.
+   7. Force a failed capture (no person in frame); a recovery screen shows and the app returns to idle.
+   8. On a phone that had the watch toggle ON before updating: record a swing and confirm it saves normally.
+   9. After check 2, read the new row: `watch_imu` is NULL and `swing_debug` has none of `watch_imu`, `capture_seq`, `imu_only`, `watch_imu_present`.
+   10. Convert an old swing that carries `watch_imu_present` to a putt and back; no error.
+
+### H. Parked (not fixed)
+
+- Phone-side purge on account deletion: the event queue, kid names, and held outbox files stay on the phone (operator, 2026-11-27; `lib/accountLifecycle.ts` was not changed by any commit in section A).
+- The `coaches` row survives account deletion (operator, 2026-11-27).
+- Six account-switching issues found on 2026-11-27 (operator, 2026-11-27; not re-checked this session):
+  - Outbox entries have no owner.
+  - `localSwingCount` is charged to the next account.
+  - Device-wide keys are purged on deletion.
+  - The local kid list is pushed at the signed-in account.
+  - One stale event fails the whole drain batch.
+  - A second account skips onboarding.
+- `.env` holds `SUPABASE_SERVICE_ROLE_KEY` (`grep -n SERVICE_ROLE .env`, this session) and `scripts/exportTransitionWindow.ts` is untracked (`git status --short`). `.env` is gitignored (`.gitignore:31`) and no `.easignore` exists (`ls`, this session). UNVERIFIED: that neither file is uploaded to EAS; the T2-95 plan's reading of eas-cli 18.4.0 says the archive copies the working tree filtered by `.gitignore`, which would exclude `.env` and include the script. Settled by inspecting the project archive of the next build before relying on it.
+- `README.md:20,88` still gives `cd ios && pod install` as the rebuild path, which `CLAUDE.md` marks unproven (`grep -n "pod install" README.md`, this session).
+- Other stale-doc items found on 2026-11-27 during the `3045c34` review (this session), none fixed:
+  - `docs/revenuecat/audit.md:315,451` calls the project bare workflow built from Xcode.
+  - `docs/CLUB_TRACKING_PLAN.md:36,189` and `docs/APP_STORE_READINESS.md:46` cite paths under the generated `ios/` directory.
+  - `CLAUDE.md` and `README.md` present grip capture as live, describe downswing as a detected phase, and list a "tempo rating" on the result screen; `README.md` lists `components/SkeletonOverlay.tsx` as live.
+  - Neither `CLAUDE.md` nor `README.md` mentions putting, label mode, or swing↔putt conversion.
+  - `docs/BACKLOG_BRIEF.md` and `docs/TODO_READABLE.md` header counts (56 done, 17 decision-queue) were not recounted after T7-62 was marked done and T2-95 partial on 2026-11-27.
+  - `docs/architecture/apple-watch-imu.md` and the watch passages in `docs/architecture/ARCHITECTURE_MAP.md` still describe the removed feature (operator chose minimal doc edits, 2026-11-27).
+- `app/clinic/imu-debug.tsx` and `scripts/imu-swing-debug.ts` are kept as non-watch code (operator, 2026-11-27; both present, `ls` this session).
+- The Supabase dashboard shows three live edge functions including `analyze-swing` (operator, 2026-11-27). The repo has two, `classify-grip` and `delete-account`, and no `analyze-swing` on main (`ls supabase/functions`, this session). No commit on any branch ever touched that path (`git log --all -- supabase/functions/analyze-swing` → empty, this session). UNVERIFIED: what the deployed function contains and whether anything calls it. Settled by downloading it from the Supabase dashboard.
+
+### I. Corrections to the original report
+
+Line numbers refer to this file above the update. The original text is left in place.
+
+- Tests, `:11`, `:38`, `:144`: "69 files, 68 passed, 1 failed" is now 68 files, 67 passed, 1 failed; `clockAlign.test.ts` was deleted in `5351062` (`npm test`, this session). `:38` "not re-run today" for TypeScript and lint: both re-run this session, exit 0 and 8 warnings.
+- Main, `:25`: now `f8e6741`, 9 ahead of origin (section A).
+- Update system, `:10`: the runtime policy is fixed in the repo (`3fd1d03`); no binary carrying it exists yet.
+- Update system, `:34`: `app.json:74` no longer pins "1.0.0"; it is `app.json:73` with the fingerprint policy. The reload code is now `app/_layout.tsx:94-97` and is unchanged in behaviour.
+- Update system, `:44`: the pin half is fixed in the repo; the forced reload and builds 81–112 on runtime "1.0.0" still stand.
+- Privacy label, `:41`, `:91`, `:108`, `:109`, `:142`: the label now declares 11 types and covers the 3 categories (section B).
+- Account deletion, `:45`, `:90`: the server now deletes `events` rows (`7e96a70`, deployed per section C). The `:84-117` line range is stale. The phone half of `:45` still stands.
+- Account deletion, `:141`: "account deletion identical to main" no longer holds for the function source on main; build 96 calls the same deployed function, so it gets the fix server-side (UNVERIFIED until test batch item 1).
+- Watch, `:81`: `targets/watch/` is gone (`0808b15`).
+- Watch, `:121`: `targets/watch/expo-target.config.js.disabled:3` no longer exists (`0808b15`).
+- Watch, `:150`: decided, delete; done in the four commits of section E.
+- Backlog, `:43`: T7-62 is now marked done in `docs/BACKLOG_BRIEF.md`, one fewer open than the count there. T2-95 is marked partial (🔶): runtime pin fixed in `3fd1d03`, reload-on-launch undecided, EAS-build proof owed.
+- Docs, `:120`: the `CLAUDE.md` and `README.md` native-path claim is fixed in `3045c34`; "now 69" suites is now 68.
+- Docs, `:123`: the `e52f72e` note is on the T3-25 row as of this change.
+- Decisions, `:146`, `:149`, `:152`: T2-95 decided fingerprint (`3fd1d03`), `events` deletion decided delete (`7e96a70`), and T7-62 decided delete; the open list is now section F.
+- Plan, `:157`: step 1 done (section B). `:159`: step 3 done (`3045c34`). `:160`: runtime pin and `events` deletion done; the account gate, Settings legal links, `PrivacyInfo.xcprivacy`, and the temp diagnostic are not. `:165`: step 9 done (`dc73861` and this change).
+- Line citations, `:84` and others: `5351062` edited `lib/useSwingCapture.ts`, `lib/persistSwing.ts`, `app/(tabs)/record.tsx`, `app/(tabs)/settings.tsx`, and `plugins/withHoneyNative.js` changed in `215e3b2`, so line numbers the report cites into those files are unchecked.
