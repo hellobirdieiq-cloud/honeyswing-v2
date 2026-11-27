@@ -251,6 +251,13 @@ Appended section; nothing above was rewritten. "This session" means the Claude C
    8. On a phone that had the watch toggle ON before updating: record a swing and confirm it saves normally.
    9. After check 2, read the new row: `watch_imu` is NULL and `swing_debug` has none of `watch_imu`, `capture_seq`, `imu_only`, `watch_imu_present`.
    10. Convert an old swing that carries `watch_imu_present` to a putt and back; no error.
+4. Settings legal links (6 checks):
+   1. Signed in: open Settings and scroll to the bottom. "Terms of Use | Privacy Policy" shows between "Check for Update" and the version line, centred, not hidden by the tab bar.
+   2. Signed out: the same row is visible.
+   3. Tap each link: Terms opens `https://honeyswing.com/terms` and Privacy opens `https://honeyswing.com/privacy` in the browser; returning to the app lands back on Settings.
+   4. Airplane mode: tap a link and record what happens (expected: the browser opens with its own error; the app does not crash).
+   5. The paywall links still open the same two pages.
+   6. Delete My Account and Check for Update still sit and behave as before.
 
 ### H. Parked (not fixed)
 
