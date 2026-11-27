@@ -36,8 +36,7 @@
       "expo-video",
       "./plugins/withHoneyNative",
       "@clerk/expo",
-      "expo-secure-store",
-      "@bacons/apple-targets"
+      "expo-secure-store"
     ],
     "experiments": {
       "typedRoutes": true,
