@@ -71,7 +71,7 @@
       }
     },
     "owner": "honeyswing",
-    "runtimeVersion": "1.0.0",
+    "runtimeVersion": { "policy": "fingerprint" },
     "updates": {
       "url": "https://u.expo.dev/6d20482e-c974-426d-83d9-13ff4e5c8c99"
     }
