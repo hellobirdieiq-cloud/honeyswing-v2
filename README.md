@@ -53,7 +53,7 @@ packages/domain/swing/  Analysis pipeline (pure TS, no UI)
 modules/vision-camera-pose/  JS bridge to native pose extraction
   src/index.ts            extractRtmw / confirmBodyAtVideo entry points
 
-ios/honeyswing/
+native-assets/ios/     Canonical native sources — plugins/withHoneyNative.js copies them into ios/ at prebuild; ios/ is generated + gitignored, never edit it as source
   HoneyRtmwOneShotPlugin.swift             Native RTMW extraction (post-hoc, from video)
   HoneyAppleVisionBodyConfirmPlugin.swift  Body-confirm gate — runs BEFORE extraction (no-person clips fail fast)
   rtmw_l_256x192.mlpackage                 CoreML RTMW model

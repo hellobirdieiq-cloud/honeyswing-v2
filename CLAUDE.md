@@ -12,7 +12,7 @@ npx expo lint           # Run ESLint
 npx tsc --project tsconfig.json  # TypeScript type checking
 ```
 
-iOS native rebuild (after changing Swift/Podfile):
+iOS native rebuild (after changing Swift in `native-assets/ios/` — `ios/`, including `ios/Podfile`, is prebuild-generated and gitignored per `.gitignore`; never edit it as source. Podfile customisations live in `plugins/withHoneyNative.js` and the `extraPods` entry in `app.json`). Caution: the two commands below are not expected to re-copy native-assets/ios/ into ios/, and local rebuild is unproven since the native-assets move. The only rebuild with recorded success since then is npx expo prebuild --clean (commits 61fc438, 8521ee9). Prove the local command on the next device build.
 ```bash
 cd ios && pod install && cd ..
 npx expo run:ios
@@ -32,7 +32,7 @@ HoneySwing is a golf swing analysis app. It records a video of the swing, extrac
 
 ### Native Module
 
-`ios/honeyswing/HoneyRtmwOneShotPlugin.swift` — native RTMW pose extraction (CoreML `rtmw_l_256x192.mlpackage`), invoked post-capture via `extractRtmw` → `HoneyRtmwOneShotPlugin.extractRtmwFromVideo` (`modules/vision-camera-pose/src`, wired through `lib/extractPoseFromVideo.ts`), and gated by a body-confirm check that runs FIRST: `HoneyAppleVisionBodyConfirmPlugin.confirmBodyAtVideo` fails no-person clips fast, before any extraction. Extracts 133 COCO-WholeBody keypoints per frame from the recorded video. (`HoneyRTMWModule.swift` also ships but is only a diagnostic probe — see `lib/rtmwProbe.ts`.) Separate MediaPipe **hand** frame processors (`HoneyVisionCameraHandPlugin.swift`) serve only the grip-capture screen (`app/grip/capture.tsx`) — that is the sole remaining live frame-processor path.
+`native-assets/ios/HoneyRtmwOneShotPlugin.swift` (canonical source; `plugins/withHoneyNative.js` copies it into `ios/`, which is prebuild-generated and gitignored per `.gitignore` and must never be edited as source) — native RTMW pose extraction (CoreML `rtmw_l_256x192.mlpackage`), invoked post-capture via `extractRtmw` → `HoneyRtmwOneShotPlugin.extractRtmwFromVideo` (`modules/vision-camera-pose/src`, wired through `lib/extractPoseFromVideo.ts`), and gated by a body-confirm check that runs FIRST: `HoneyAppleVisionBodyConfirmPlugin.confirmBodyAtVideo` fails no-person clips fast, before any extraction. Extracts 133 COCO-WholeBody keypoints per frame from the recorded video. (`HoneyRTMWModule.swift` also ships but is only a diagnostic probe — see `lib/rtmwProbe.ts`.) Separate MediaPipe **hand** frame processors (`HoneyVisionCameraHandPlugin.swift`) serve only the grip-capture screen (`app/grip/capture.tsx`) — that is the sole remaining live frame-processor path.
 
 ### State Flow
 
@@ -44,7 +44,7 @@ DB timestamp strings are parsed only via `lib/datetime.ts` `parseDbTimestamp`; n
 
 - **Angles** (`angles.ts`): 7 biomechanical angles (spine, elbows, knees, hip rotation, shoulder tilt). Min confidence threshold: 0.5.
 - **Phases** (`phaseDetection.ts`): 5 swing phases (takeaway → top → downswing → impact → follow_through; `SwingPhase`, phaseDetection.ts:33-38). Routes by detected camera angle to rule-based detectors (`detectFaceOnPhases` / `detectDTLPhases`); the velocity-based heuristic survives only in the legacy detector for unknown-angle swings, with percentage-based fallback splits.
-- **Tempo** (`tempoAnalysis.ts`): Backswing/downswing ratio. "Good" = 2.5–3.5 ratio. Sanity checks withhold tempo when phases are fallback-only, durations < `TEMPO_MIN_PHASE_MS` (120ms, tempoAnalysis.ts:106), or ratio is implausible.
+- **Tempo** (`tempoAnalysis.ts`): Backswing/downswing ratio. User-facing "good" = the green band 2.0–4.3 inclusive ("Perfect swing speed!", `tempoDisplay.ts`, `scoring.ts`); the 2.5–3.5 `tempoRating` table in `tempoAnalysis.ts` has no app consumer. Sanity checks withhold tempo when phases are fallback-only, durations < `TEMPO_MIN_PHASE_MS` (120ms, tempoAnalysis.ts:106), or ratio is implausible.
 - **Scoring** (`scoring.ts`): headline score is tempo-only — the tempo ratio maps to one of 9 bands (green band 2.0–4.3 → 100). Withheld/missing tempo → `score: null`, rendered as an em-dash (never 0).
 
 ## Tech Stack
