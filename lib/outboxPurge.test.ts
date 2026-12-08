@@ -11,6 +11,7 @@
 
 import {
   purgeOutboxEntriesForSwing,
+  purgeAllOutbox,
   type FsAdapter,
   type FsFileInfo,
   type OutboxMeta,
@@ -171,6 +172,41 @@ async function run(): Promise<void> {
     let threw = false;
     try {
       await purgeOutboxEntriesForSwing('anything');
+    } catch {
+      threw = true;
+    }
+    assertEq(threw, false, 'resolves cleanly when outbox/ does not exist');
+  }
+
+  group('purgeAllOutbox removes entries, held/ and dead/');
+  {
+    __resetForTesting();
+    const fs = makeMemoryFs();
+    __setFsForTesting(fs);
+    emitted.length = 0;
+    seedEntry(fs, 'a1', 'swing-1', 'video');
+    seedEntry(fs, 'a2', 'swing-1', 'pose');
+    seedEntry(fs, 'a3', null, 'video'); // pending — also removed
+    fs._files.set('file:///doc/outbox/held/h1.json', '{}');
+    fs._files.set('file:///doc/outbox/dead/d1.json', '{}');
+    fs._files.set('file:///doc/other/keep.txt', 'x'); // outside outbox/
+
+    await purgeAllOutbox();
+
+    assertEq((await __listEntriesForTesting()).length, 0, 'no entries remain');
+    const left = [...fs._files.keys()].filter((k) => k.startsWith('file:///doc/outbox/'));
+    assertEq(left.length, 0, 'nothing left under outbox/ (payloads, held, dead)');
+    assert(fs._files.has('file:///doc/other/keep.txt'), 'files outside outbox/ untouched');
+    assertEq(emitted.length, 0, 'no error.captured emitted');
+  }
+
+  group('purgeAllOutbox with no outbox dir');
+  {
+    __resetForTesting();
+    __setFsForTesting(makeMemoryFs());
+    let threw = false;
+    try {
+      await purgeAllOutbox();
     } catch {
       threw = true;
     }

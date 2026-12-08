@@ -6,6 +6,10 @@
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { STORAGE_KEYS } from './storageKeys';
+import { purgeAllOutbox } from './outbox';
+import { clearQueue } from './eventBus';
+import { clearCurrentSwingMotion } from './swingMotionStore';
+import { clearCurrentPuttResult } from './puttResultStore';
 
 // Lazy require for ./supabase — it transitively loads @clerk/expo which can't
 // run under the plain tsx test runner. Matches lib/swingStore.ts:21.
@@ -19,8 +23,42 @@ export const ACCOUNT_PURGE_KEYS: readonly string[] = [
   STORAGE_KEYS.coachCode,
   STORAGE_KEYS.pendingReferralCode,
   STORAGE_KEYS.subscriptionStatus,
+  STORAGE_KEYS.localSwingCount,
+  STORAGE_KEYS.todaysFocus,
   STORAGE_KEYS.ageTier,
+  STORAGE_KEYS.eventQueue,
+  STORAGE_KEYS.playerProfiles,
+  STORAGE_KEYS.profileIdAdoptions,
 ];
+
+type PurgeStorage = { multiRemove(keys: string[]): Promise<void> };
+let storage: PurgeStorage = AsyncStorage;
+
+/**
+ * Remove this device's account data, fast and sensitive removals first: the
+ * purge-list keys, the in-memory current swing / putt, the event queue, and
+ * last the outbox files (pending video/pose, held swings, dead-letter ledger)
+ * — last because that step can wait on an in-flight upload. These stores are
+ * device-wide, so this also removes data left by any other account that used
+ * this phone. Each step is independent: a failure is logged and the rest
+ * still run. Never throws.
+ */
+export async function purgeLocalAccountData(): Promise<void> {
+  const steps: [string, () => unknown][] = [
+    ['keys', () => storage.multiRemove([...ACCOUNT_PURGE_KEYS])],
+    ['currentSwing', () => clearCurrentSwingMotion()],
+    ['currentPutt', () => clearCurrentPuttResult()],
+    ['eventQueue', () => clearQueue()],
+    ['outbox', () => purgeAllOutbox()],
+  ];
+  for (const [name, step] of steps) {
+    try {
+      await step();
+    } catch (err) {
+      console.error(`[HoneySwing] account purge step failed: ${name}`, err);
+    }
+  }
+}
 
 /**
  * Server-side account delete, then local purge. Ordering preserved from the
@@ -31,5 +69,9 @@ export const ACCOUNT_PURGE_KEYS: readonly string[] = [
 export async function deleteAccountAndPurgeLocal(): Promise<void> {
   const { deleteAccount } = require('./supabase') as { deleteAccount: () => Promise<void> };
   await deleteAccount();
-  await AsyncStorage.multiRemove([...ACCOUNT_PURGE_KEYS]);
+  await purgeLocalAccountData();
+}
+
+export function __setStorageForTesting(s: PurgeStorage): void {
+  storage = s;
 }

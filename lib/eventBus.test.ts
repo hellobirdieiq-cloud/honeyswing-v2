@@ -13,6 +13,7 @@ import {
   onAny,
   drain,
   endSession,
+  clearQueue,
   type DrainResult,
   type EventRecord,
   type EventRow,
@@ -703,6 +704,26 @@ async function main(): Promise<void> {
     const finalQueue = JSON.parse(finalRaw ?? '[]') as Array<{ id: string; type: string }>;
     assert(finalQueue.some((e) => e.id === 'disk-evt'), 'disk event survives (not clobbered by the first enqueue)');
     assert(finalQueue.some((e) => e.type === 'session.started'), 'session.started also persisted');
+  }
+
+  // Test 19: clearQueue (account deletion)
+  {
+    group('19. clearQueue empties memory and disk; later emits start clean');
+    const { storage } = resetAll('user_deleted');
+    emit('tip.shown', { swingId: null, metricKey: 'old', tier: 'full', displayContext: 'visual_coach' });
+    await flushMicrotasks();
+    assert(__getQueueForTesting().length >= 1, 'queue holds events before clear');
+
+    await clearQueue();
+
+    assertEq(__getQueueForTesting().length, 0, 'in-memory queue empty');
+    assertEq(storage._store.get(STORAGE_KEYS.eventQueue), '[]', 'disk queue is []');
+
+    emit('tip.shown', { swingId: null, metricKey: 'new', tier: 'full', displayContext: 'visual_coach' });
+    await flushMicrotasks();
+    const persisted = JSON.parse(storage._store.get(STORAGE_KEYS.eventQueue) ?? '[]') as Array<{ payload: { metricKey?: string } }>;
+    assertEq(persisted.length, 1, 'only the new event is persisted');
+    assert(persisted.every((e) => e.payload.metricKey !== 'old'), 'old event did not come back');
   }
 
   // ---------------------------------------------------------------------------

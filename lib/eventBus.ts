@@ -520,6 +520,31 @@ export function endSession(): void {
   sessionId = null;
 }
 
+/**
+ * Account deletion: drop every queued event, in memory and on disk. Removing
+ * the AsyncStorage key alone is not enough — the next enqueue or drain
+ * re-persists the in-memory queue. Waits for loadQueue and any in-flight
+ * drain so neither can write the old queue back afterwards.
+ */
+export async function clearQueue(): Promise<void> {
+  if (initPromise) {
+    try {
+      await initPromise;
+    } catch {
+      // loadQueue already logs; continue.
+    }
+  }
+  if (drainPromise) {
+    try {
+      await drainPromise;
+    } catch {
+      // drain failure is irrelevant here; the queue is dropped either way.
+    }
+  }
+  queue = [];
+  await persistQueue();
+}
+
 // ---------------------------------------------------------------------------
 // Test-only exports
 // ---------------------------------------------------------------------------

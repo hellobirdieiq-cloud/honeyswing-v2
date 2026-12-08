@@ -983,6 +983,32 @@ export async function purgeOutboxEntriesForSwing(swingId: string): Promise<void>
   await abandonPending(ids);
 }
 
+/**
+ * Account deletion: remove EVERY outbox artifact — entry dirs (meta + video /
+ * pose payload, attached or pending), held signed-out swings (held/) and the
+ * dead-letter ledger (dead/). Entries carry no owner, so this cannot be
+ * narrowed to one account. Same contract as abandonPending: NO dead-letter,
+ * NO telemetry. Waits for an in-flight drain first so it cannot dead-letter
+ * or re-arm the retry timer behind the purge. Never throws.
+ */
+export async function purgeAllOutbox(): Promise<void> {
+  cancelTimer();
+  if (drainPromise) await drainPromise.catch(() => {});
+  cancelTimer(); // the drain that just finished may have re-armed it
+  let names: string[];
+  try {
+    names = await fs().readDirectoryAsync(outboxRoot());
+  } catch {
+    return; // outbox dir not created yet
+  }
+  for (const name of names) {
+    if (name === 'dead' || name === 'held') continue;
+    await deleteEntryDir(name).catch(() => {});
+  }
+  await fs().deleteAsync(heldDir(), { idempotent: true }).catch(() => {});
+  await fs().deleteAsync(deadDir(), { idempotent: true }).catch(() => {});
+}
+
 // ---------------------------------------------------------------------------
 // Drain (single in-flight lock — mirrors eventBus isDraining/drainPromise)
 // ---------------------------------------------------------------------------
