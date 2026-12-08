@@ -258,6 +258,17 @@ Appended section; nothing above was rewritten. "This session" means the Claude C
    4. Airplane mode: tap a link and record what happens (expected: the browser opens with its own error; the app does not crash).
    5. The paywall links still open the same two pages.
    6. Delete My Account and Check for Update still sit and behave as before.
+5. Phone-side account deletion (10 checks; code in `83a2ae6`, `lib/accountLifecycle.ts:46-62`):
+   1. Signed in with two kids and a focus card showing: Delete My Account lands on Record, signed out; the kid chip shows one default profile, not the old names; no focus card.
+   2. Settings → Players lists no old kid names.
+   3. Airplane mode, record one swing signed in (upload pending), restore the network and delete the account straight away. Sign up as a new account: History shows no swing from the deleted account and no video appears under the new account.
+   4. Record two swings signed out (held), sign in, confirm they appear; record one more signed out, sign in, delete the account, sign up again: the held swing is not attached to the new account.
+   5. After the delete, sign up a new account: onboarding runs; free-swing remaining starts at the full allowance.
+   6. Delete while a video upload is in progress: the spinner ends, no error alert, the app is usable.
+   7. Server failure path: with the network off, tap Delete → error alert; kids, focus card and history are all still there.
+   8. After the delete, force-quit and relaunch: the app opens signed out (settles whether Clerk clears its SecureStore token on sign-out).
+   9. Shared phone: accounts A and B have both used the phone; delete A; sign in as B: B's server history is intact; record whether B's kids' names reappear.
+   10. Camera temp file: log `video.path` on a phone (`lib/captureProcessing.ts:157`), record which directory it lives in and whether the file is still there after the swing is saved, after an app restart, and after an account delete.
 
 ### H. Parked (not fixed)
 
@@ -281,6 +292,15 @@ Appended section; nothing above was rewritten. "This session" means the Claude C
   - `docs/architecture/apple-watch-imu.md` and the watch passages in `docs/architecture/ARCHITECTURE_MAP.md` still describe the removed feature (operator chose minimal doc edits, 2026-11-27).
 - `app/clinic/imu-debug.tsx` and `scripts/imu-swing-debug.ts` are kept as non-watch code (operator, 2026-11-27; both present, `ls` this session).
 - The Supabase dashboard shows three live edge functions including `analyze-swing` (operator, 2026-11-27). The repo has two, `classify-grip` and `delete-account`, and no `analyze-swing` on main (`ls supabase/functions`, this session). No commit on any branch ever touched that path (`git log --all -- supabase/functions/analyze-swing` → empty, this session). UNVERIFIED: what the deployed function contains and whether anything calls it. Settled by downloading it from the Supabase dashboard.
+- Follow-ups from the phone-side deletion purge (`83a2ae6`, 2026-12-07; operator accepted each as a follow-up, none fixed):
+  - The purge is skipped if `signOut()` throws or the app is killed after the server delete succeeds: the purge runs only after `deleteAccount()` returns (`lib/accountLifecycle.ts:69-72`), `signOut()` is its last step (`lib/supabase.ts:86`), and nothing records that a purge is owed.
+  - Outbox entries need an owner field for a per-account purge: the meta has none (`lib/outbox.ts:61-79`), so `purgeAllOutbox` removes every account's pending uploads and held swings on the phone (`lib/outbox.ts:994-1010`).
+  - An upload in flight during deletion can leave a video object in the bucket for a deleted user: the storage path is built and uploaded before the row update that then matches 0 rows (`lib/outbox.ts:576-591`).
+  - The 60 s client timeout on the delete call (`lib/supabase.ts:58-59`): if the server finishes after the abort, the account is gone but the phone stays signed in with all local data. UNVERIFIED; settled by the function logs for a timed-out call.
+  - The Record tab seeds a "Me" profile whenever the local list is empty (`app/(tabs)/record.tsx:131`; `lib/playerProfiles.ts:82-97`), which blocks the pull-on-empty restore at the next sign-in (`lib/playerProfilesReconcile.ts:94-95`). UNVERIFIED on a phone; test batch item 5 check 9.
+  - The camera temp file is never deleted by JS: `video.path` is copied, not moved, into the outbox (`lib/captureProcessing.ts:157,168`; `lib/outbox.ts:661`). Its directory is UNVERIFIED; test batch item 5 check 10.
+  - Stray dev files are not purged: `documentDirectory/imu-debug/` (`app/clinic/imu-debug.tsx:25`), `documentDirectory/putting-cv-test/` (`app/dev/putting-tracker-test.tsx:454`), `cacheDirectory/putting-cv-*.mov` (`app/dev/putting-tracker-test.tsx:357`), `cacheDirectory/convert-putt-*.mov` (`lib/downloadSwingVideo.ts:48`).
+  - A signed-out phone regains 15 free swings after a delete: `localSwingCount` is now purged (`lib/accountLifecycle.ts:26`) and the anonymous limit is computed from it (`lib/swingLimit.ts:59-69`).
 
 ### I. Corrections to the original report
 

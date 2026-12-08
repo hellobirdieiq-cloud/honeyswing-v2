@@ -43,6 +43,12 @@ Abbreviations: `schema.sql` = `supabase/migrations/20260417055038_remote_schema.
 | 8 | Retention | Kept only while the account is active; removed on deletion. | Same; aggregated statistics already in models are kept. | No scheduled purge or expiry found in the post-baseline migrations, edge functions or `lib/` (grep for cron, retention, expire, ttl). Data persists until the delete in row 7a. No code in the repo builds aggregated model statistics from user rows. Subject to rows 7b and 7c. | MATCH | MATCH |
 | 9 | Contact and date | hello@honeyswing.com; effective March 26, 2026. | hello@honeyswing.com; last updated May 1, 2026. | The app shows no contact email or policy date. The only policy and terms URLs in app code are `app/paywall.tsx:188,192`. | n/a | n/a |
 
+Note, 2026-12-07 (row 7c; the table above is left as written at `015cae1`): commit `83a2ae6` changes what account deletion removes from the phone.
+
+- Now cleared, after the server delete succeeds: all twelve AsyncStorage keys, including `localSwingCount`, `todaysFocus`, `eventQueue`, `playerProfiles` (children's names) and `profileIdAdoptions` (`lib/accountLifecycle.ts:19-32`); the in-memory current swing and putt; the event queue in memory and on disk (`lib/eventBus.ts:529`); every file under `documentDirectory/outbox/`, meaning pending video and pose, held signed-out swings and the dead-letter ledger (`lib/outbox.ts:994-1010`). Step order and failure isolation: `lib/accountLifecycle.ts:46-62`.
+- Still left on the phone: the original camera recording at `video.path` (never deleted by JS, `lib/captureProcessing.ts:157,168`; directory UNVERIFIED); dev and debug files (`documentDirectory/imu-debug/`, `documentDirectory/putting-cv-test/`, `cacheDirectory/putting-cv-*.mov`, `cacheDirectory/convert-putt-*.mov`); the in-memory grip photo reference and session statistics until they expire or the app restarts; whatever the Clerk and RevenueCat SDKs keep after sign-out (UNVERIFIED).
+- Still open: nothing is cleared if `signOut()` throws or the app is killed after the server delete (`lib/supabase.ts:86`; `lib/accountLifecycle.ts:69-72`); these stores carry no owner, so the purge also removes another account's unsent data on a shared phone; an upload in flight can leave one video object on the server (`lib/outbox.ts:576-591`). Not tested on a device; checks are test batch item 5 in `docs/HEALTH_REPORT_2026-10-14.md` section G.
+
 ## a. Which URL each surface uses
 
 | Surface | Privacy | Terms |
