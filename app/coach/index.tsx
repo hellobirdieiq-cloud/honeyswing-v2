@@ -8,7 +8,8 @@
  */
 import { useCallback, useState } from 'react';
 import { View, Text, FlatList, ScrollView, TouchableOpacity, ActivityIndicator, StyleSheet } from 'react-native';
-import { Stack, useFocusEffect, useRouter } from 'expo-router';
+import { Stack, useFocusEffect, useRouter, type Href } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
 import { getUserId } from '../../lib/supabase';
 import { checkIsCoach } from '../../lib/referralAttribution';
 import { getCoachSelf, getCoachRoster, getCoachSwings, type CoachSelf } from '../../lib/coachData';
@@ -27,6 +28,11 @@ import { parseDbTimestamp } from '../../lib/datetime';
 import { GOLD } from '../../lib/colors';
 
 type LoadState = 'loading' | 'notCoach' | 'ready';
+
+// Fallback target for the header back control when there is no history to
+// pop (cold start landing directly on /coach). The only push into this
+// screen is Settings → View My Players.
+const SETTINGS_ROUTE = '/(tabs)/settings' as Href;
 
 function formatDate(iso: string): string {
   const d = parseDbTimestamp(iso);
@@ -80,7 +86,21 @@ export default function CoachViewScreen() {
 
   return (
     <View style={styles.container}>
-      <Stack.Screen options={{ title: 'My Players' }} />
+      <Stack.Screen
+        options={{
+          title: 'My Players',
+          headerLeft: () => (
+            <TouchableOpacity
+              onPress={() => (router.canGoBack() ? router.back() : router.replace(SETTINGS_ROUTE))}
+              hitSlop={12}
+              accessibilityRole="button"
+              accessibilityLabel="Back"
+            >
+              <Ionicons name="chevron-back" size={26} color="#FFFFFF" />
+            </TouchableOpacity>
+          ),
+        }}
+      />
       {state === 'loading' && (
         <View style={styles.centerWrap}>
           <ActivityIndicator color={GOLD} />
