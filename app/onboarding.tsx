@@ -18,7 +18,7 @@ import { STORAGE_KEYS } from '../lib/storageKeys';
 import { setAgeTier as persistAgeTier, type AgeTier } from '../lib/ageTier';
 import { tipFrequencyLimiter } from '@/packages/domain/swing/tipFrequency';
 import { GOLD } from '../lib/colors';
-import { getProfiles, addProfile } from '../lib/playerProfiles';
+import { getProfiles, addProfile, saveProfiles, DEFAULT_PROFILE_NAME } from '../lib/playerProfiles';
 
 const ONBOARDING_KEY = STORAGE_KEYS.onboardingComplete;
 
@@ -62,13 +62,23 @@ export default function OnboardingScreen() {
         is_left_handed: isLeftHanded,
       };
 
-      const { data, error } = await supabase
+      const { data, error, status, statusText } = await supabase
         .from('profiles')
         .upsert(row)
         .select('id')
         .single();
 
-      if (error) throw error;
+      if (error) {
+        console.error('[HoneySwing] onboarding profile upsert failed', {
+          status,
+          statusText,
+          message: error.message,
+          details: error.details,
+          hint: error.hint,
+          code: error.code,
+        });
+        throw error;
+      }
 
       await AsyncStorage.setItem(ONBOARDING_KEY, 'true');
       await AsyncStorage.setItem(STORAGE_KEYS.isLeftHanded, String(isLeftHanded));
@@ -80,12 +90,21 @@ export default function OnboardingScreen() {
       // Seed the local primary profile so the Record tab has a kid to attribute
       // to — useSwingCapture hard-blocks recording without one. Uses the name +
       // handedness just collected. Idempotent (guarded on empty).
-      if ((await getProfiles()).length === 0) {
+      const existing = await getProfiles();
+      if (existing.length === 0) {
         await addProfile(trimmedName, isLeftHanded);
+      } else if (existing.length === 1 && existing[0].name === DEFAULT_PROFILE_NAME) {
+        // The Record tab seeds a placeholder before onboarding runs; claim it
+        // with the name, handedness and age tier just collected.
+        await saveProfiles([{ ...existing[0], name: trimmedName, isLeftHanded, ageTier }]);
       }
       router.replace('/(tabs)/record');
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'Something went wrong';
+      const e = err as { message?: unknown };
+      const message =
+        err instanceof Error ? err.message
+        : typeof e?.message === 'string' ? e.message
+        : 'Something went wrong';
       Alert.alert('Error', message);
     } finally {
       setSaving(false);

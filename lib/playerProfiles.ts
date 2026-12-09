@@ -4,6 +4,8 @@ import { clearCurrentSwingMotion } from './swingMotionStore';
 import { applyAgeTier, getAgeTier, type AgeTier } from './ageTier';
 import { pushProfiles, deleteRemoteProfile } from './playerProfilesSync';
 
+export const DEFAULT_PROFILE_NAME = 'Me';
+
 export type PlayerProfile = {
   id: string;
   name: string;
@@ -90,7 +92,7 @@ export async function ensureLocalPrimaryProfile(
   } catch {
     name = '';
   }
-  if (name === '') name = 'Me';
+  if (name === '') name = DEFAULT_PROFILE_NAME;
   const isLeftHanded =
     (await AsyncStorage.getItem(STORAGE_KEYS.isLeftHanded)) === 'true';
   return addProfile(name, isLeftHanded);

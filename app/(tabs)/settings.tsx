@@ -544,16 +544,18 @@ export default function SettingsScreen() {
         </View>
       )}
 
-      <TouchableOpacity
-        style={styles.updateButton}
-        onPress={handleCheckForUpdate}
-        disabled={checkingUpdate}
-        activeOpacity={0.7}
-      >
-        <Text style={styles.updateButtonText}>
-          {checkingUpdate ? 'Checking...' : 'Check for Update'}
-        </Text>
-      </TouchableOpacity>
+      {__DEV__ && (
+        <TouchableOpacity
+          style={styles.updateButton}
+          onPress={handleCheckForUpdate}
+          disabled={checkingUpdate}
+          activeOpacity={0.7}
+        >
+          <Text style={styles.updateButtonText}>
+            {checkingUpdate ? 'Checking...' : 'Check for Update'}
+          </Text>
+        </TouchableOpacity>
+      )}
 
       <View style={styles.legalLinks}>
         <TouchableOpacity onPress={() => Linking.openURL('https://honeyswing.com/terms')}>
@@ -566,7 +568,7 @@ export default function SettingsScreen() {
       </View>
 
       <Text style={styles.versionText}>
-        v{Constants.expoConfig?.version ?? '?'} · rt {Updates.runtimeVersion ?? '?'} · {Updates.updateId ? Updates.updateId.slice(0, 8) : 'embedded'}
+        v{Constants.expoConfig?.version ?? '?'} · rt {Updates.runtimeVersion ?? '?'} · {Updates.isEmbeddedLaunch ? 'embedded' : (Updates.updateId ?? '?').slice(0, 8)}
       </Text>
 
       {__DEV__ && (
